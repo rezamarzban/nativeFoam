@@ -1,1 +1,74 @@
+# nativeFoam
 
+Generate the **OpenFOAM-8** input files of a reacting-flow case from **two simple files**:
+
+```
+mycase/
+  case.py     # one page of parameters
+  mesh.msh    # your Gmsh mesh (ASCII, MSH 2.2 or 4.1)
+```
+```
+python3 bin/nativefoam mycase          # -> mycase/foam/  (standard OpenFOAM case)
+cd mycase/foam && detonationFoam_V2.0  # or decomposePar + mpirun ... -parallel
+```
+Pure Python 3 (>= 3.8), standard library only. OpenFOAM is **not** needed to generate a case.
+nativeFoam only writes input files; running, post-processing and everything else is plain OpenFOAM.
+
+Current profile: **detonationFoam** ([JieSun-pku/detonationFoam](https://github.com/JieSun-pku/detonationFoam), branch
+`detonationFoam_V1.2_OF8`). The core (mesh, fields, thermo, chemistry) is solver independent; a solver is a small
+profile in `casegen.py`, so reactingFoam, rhoCentralFoam, ... can be added without touching the rest.
+
+## case.py
+```python
+mesh = "mesh.msh"
+scale = 1                                  # mesh unit -> metres
+pressure = 101325                          # Pa
+temperature = 300                          # K
+phi = 1.0; fuel = dict(H2=1); oxidizer = dict(O2=1, N2=3.76)     # or: composition = dict(H2=2, O2=1, N2=3.76)
+species = ["N2","H","H2","O","OH","H2O","HO2","H2O2","O2"]      # optional sub-mechanism
+regions = [dict(shape="box", min=(-1,-1,-1), max=(0.005,1,1), p=9119250, T=2000)]
+boundaries = dict(inlet="wall", outlet="outlet", walls="slip")
+end_time = 3e-5
+write_every = 1e-6
+```
+The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private` helpers only).
+
+| parameter | meaning |
+|---|---|
+| `mesh, pressure, temperature, end_time, write_every` | required |
+| `composition` (mole fractions) **or** `phi`+`fuel`+`oxidizer` | initial mixture (stoichiometry from the C/H/O content in the thermo file) |
+| `mechanism` | built-in `"NH3-33"` (33 species, 251 reactions, from the detonationFoam tutorial) or `dict(species=, reactions=, thermo=)` paths to your own OpenFOAM-format files |
+| `species` | keep only these species; reactions involving others are dropped, third-body lists shortened |
+| `inert` | inert species (default: the most abundant of AR, HE, N2 in the mixture) |
+| `solver_type` | `NS_Sutherland` (default) or `Euler` (`NS_mixtureAverage` needs extra transport files: not generated) |
+| `flux_scheme` | `Kurganov` (default), `HLL`, `HLLC`, `HLLCP`, `Tadmor`, `AUSMPlus`, `AUSMPlusUp` |
+| `reconstruction` | `Minmod` (default), `vanLeer`, `vanAlbada`, `linear` |
+| `chemistry` | `DLB` (default, as in the tutorial), `standard`, `off` |
+| `velocity` | initial velocity, default (0 0 0) |
+| `regions` | list of `box` / `sphere` / `cylinder` regions with `p`, `T`, `U` and/or `composition` (SI metres, applied in order) |
+| `boundaries` | per mesh patch: `wall`, `slip`, `symmetry`, `empty`, `inlet` (+`U`,`p`,`T`,`composition`), `outlet` (zeroGradient), `pressureOutlet` (+`p`); unnamed patches follow their type (`empty*`/`frontAndBack` -> empty, `sym*` -> symmetry, else wall) |
+| `initial_dt, max_dt, max_co, max_acoustic_co` | time-step control (defaults: tutorial values) |
+| `shock_stop_x` | stop when the leading shock passes this x (detonationFoam's `SW_position_limit`; default: never) |
+| `n_procs`, `thickness` | decomposition (simple, along the longest axis); extrusion thickness of a 2-D mesh |
+
+`nativefoam mycase --info` checks everything and writes nothing. Output goes to `mycase/foam` (`-o`, `--force`).
+
+## What is generated
+`0/` (`p T U`, the species of the mixture, `Ydefault`; nonuniform only where a region changes a value),
+`constant/` (`polyMesh`, `thermophysicalProperties`, `chemistryProperties`, `combustionProperties`,
+`momentumTransport`, `solverTypeProperties`, `foam/{species,reactions,thermo}.foam`),
+`system/` (`controlDict`, `fvSchemes`, `fvSolution`, `decomposeParDict`). The dictionaries equal those of
+`tutorials/1D_NH3_O2_cracking_0.3_detonation` when given the same parameters (unit test `TutorialRegression`).
+The Gmsh mesh is converted to `constant/polyMesh` in Python (tets, hexes, prisms, pyramids; a pure 2-D mesh is
+extruded to one cell with an `empty` front/back patch).
+
+## Run with the ghcr.io image
+```
+docker run -it --rm -v $PWD:/work ghcr.io/rezamarzban/detonationfoam:latest
+cd /work/examples/tube1d/foam && detonationFoam_V2.0
+```
+(build of the image: [rezamarzban/detonationFoam-arm64](https://github.com/rezamarzban/detonationFoam-arm64))
+
+## Tests
+`python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the example and
+runs it for a few steps inside the OpenFOAM-8 + detonationFoam image. See `KNOWN_ISSUES.md` and `NOTICE.md`.

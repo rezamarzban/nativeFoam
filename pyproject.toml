@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nativefoam"
+version = "0.1.0"
+description = "Generate OpenFOAM-8 case files from case.py + a Gmsh mesh"
+requires-python = ">=3.8"
+license = {text = "GPL-3.0-or-later"}
+
+[project.scripts]
+nativefoam = "nativefoam.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nativefoam*"]
+
+[tool.setuptools.package-data]
+nativefoam = ["data/mechanisms/*/*.foam"]

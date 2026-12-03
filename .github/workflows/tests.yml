@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests -v
+
+  openfoam-smoke:
+    # generates the example case and runs it for a few steps in the OpenFOAM-8 + detonationFoam image
+    needs: unit
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate example case (short run)
+        run: |
+          sed -i 's/^end_time.*/end_time = 2e-7/; s/^write_every.*/write_every = 1e-7/' examples/tube1d/case.py
+          python3 bin/nativefoam examples/tube1d
+      - name: checkMesh and a few solver steps
+        run: |
+          docker pull ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/detonationfoam:latest
+          docker run --rm --user 0 --entrypoint bash -v "$PWD:/work" \
+            ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/detonationfoam:latest -c '
+              export USER=root; source /opt/OpenFOAM/OpenFOAM-8/etc/bashrc
+              cd /work/examples/tube1d/foam
+              checkMesh | tee log.checkMesh
+              timeout 1500 detonationFoam_V2.0 | tee log.solver
+              grep -q "^End" log.solver'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tube1d-logs
+          path: examples/tube1d/foam/log.*
