@@ -1,16 +1,96 @@
-"""Writes examples/tube1d/mesh.msh: a 0.1 m long 1-D tube as ONE row of hex cells
-(x: 400 cells; y 0..0.01 m, z -0.01..0.01 m: one cell each).
-Physical surfaces: inlet (x=0), outlet (x=L), walls (y faces), frontAndBack
-(z faces); physical volume 'domain'."""
+"""Writes the Gmsh meshes of the shipped examples (MSH 2.2 ASCII, pure standard library).
+
+    python3 tools/make_example_mesh.py            # rewrites every examples/*/mesh.msh
+
+These are *demonstration* meshes made without Gmsh itself.  For your own cases build
+the geometry in Gmsh and export 'MSH version 2 ASCII' (or 4.1 ASCII) with physical
+groups: one per boundary patch (its name becomes the patch name) and one for the volume.
+"""
 import os
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "tests"))
-import meshgen
+import meshgen          # noqa: E402
+
+EX = os.path.join(here, "..", "examples")
 
 
+# ------------------------------------------------------------------ generic
+def structured2d(nx, ny, x0, y0, dx, dy, keep, classify):
+    """Quad mesh on an nx*ny lattice; cells where keep(xc, yc) is False are left out.
+    classify(xm, ym, side) -> patch name for a boundary edge ('x-', 'x+', 'y-', 'y+')."""
+    def nid(i, j):
+        return 1 + i + (nx + 1) * j
+    cells = [(i, j) for j in range(ny) for i in range(nx)
+             if keep(x0 + (i + .5) * dx, y0 + (j + .5) * dy)]
+    cset = set(cells)
+    used, els, names, tags = set(), [], {}, {}
+
+    def tag(name):
+        if name not in tags:
+            tags[name] = len(tags) + 1
+            names[(1, tags[name])] = name
+        return tags[name]
+    for i, j in cells:
+        q = [nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1)]
+        used.update(q)
+        els.append((2, 3, 9, q))
+        sides = (("y-", (i, j - 1), (q[0], q[1]), (i + .5, j)),
+                 ("x+", (i + 1, j), (q[1], q[2]), (i + 1, j + .5)),
+                 ("y+", (i, j + 1), (q[2], q[3]), (i + .5, j + 1)),
+                 ("x-", (i - 1, j), (q[3], q[0]), (i, j + .5)))
+        for side, nb, edge, (u, v) in sides:
+            if nb not in cset:
+                els.append((1, 1, tag(classify(x0 + u * dx, y0 + v * dy, side)), list(edge)))
+    names[(2, 9)] = "domain"
+    nodes = {}
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            if nid(i, j) in used:
+                nodes[nid(i, j)] = (x0 + i * dx, y0 + j * dy, 0.0)
+    return nodes, els, names
+
+
+def structured3d(nx, ny, nz, dx, dy, dz, classify):
+    """Hex mesh of a box from the origin; classify(side) -> patch name for 'x-','x+','y-',..."""
+    def nid(i, j, k):
+        return 1 + i + (nx + 1) * (j + (ny + 1) * k)
+    nodes = dict((nid(i, j, k), (i * dx, j * dy, k * dz))
+                 for k in range(nz + 1) for j in range(ny + 1) for i in range(nx + 1))
+    els, names, tags = [], {}, {}
+
+    def tag(name):
+        if name not in tags:
+            tags[name] = len(tags) + 1
+            names[(2, tags[name])] = name
+        return tags[name]
+    for k in range(nz):
+        for j in range(ny):
+            for i in range(nx):
+                els.append((3, 5, 9, [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k),
+                                      nid(i, j + 1, k), nid(i, j, k + 1), nid(i + 1, j, k + 1),
+                                      nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]))
+    for k in range(nz):
+        for j in range(ny):
+            els.append((2, 3, tag(classify("x-")), [nid(0, j, k), nid(0, j + 1, k), nid(0, j + 1, k + 1), nid(0, j, k + 1)]))
+            els.append((2, 3, tag(classify("x+")), [nid(nx, j, k), nid(nx, j + 1, k), nid(nx, j + 1, k + 1), nid(nx, j, k + 1)]))
+    for k in range(nz):
+        for i in range(nx):
+            els.append((2, 3, tag(classify("y-")), [nid(i, 0, k), nid(i + 1, 0, k), nid(i + 1, 0, k + 1), nid(i, 0, k + 1)]))
+            els.append((2, 3, tag(classify("y+")), [nid(i, ny, k), nid(i + 1, ny, k), nid(i + 1, ny, k + 1), nid(i, ny, k + 1)]))
+    for j in range(ny):
+        for i in range(nx):
+            els.append((2, 3, tag(classify("z-")), [nid(i, j, 0), nid(i + 1, j, 0), nid(i + 1, j + 1, 0), nid(i, j + 1, 0)]))
+            els.append((2, 3, tag(classify("z+")), [nid(i, j, nz), nid(i + 1, j, nz), nid(i + 1, j + 1, nz), nid(i, j + 1, nz)]))
+    names[(3, 9)] = "domain"
+    return nodes, els, names
+
+
+# ----------------------------------------------------------------- examples
 def tube(nx, lx=0.1, ly=0.01, lz=0.02):
+    """1-D tube as one row of hex cells (x: nx cells; y 0..ly, z -lz/2..lz/2: one cell each).
+    Physical surfaces: inlet (x=0), outlet (x=lx), walls (y faces), frontAndBack (z faces)."""
     def nid(i, j, k):
         return 1 + i + (nx + 1) * (j + 2 * k)
     nodes = {}
@@ -23,7 +103,7 @@ def tube(nx, lx=0.1, ly=0.01, lz=0.02):
         els.append((3, 5, 9, [nid(i, 0, 0), nid(i + 1, 0, 0), nid(i + 1, 1, 0), nid(i, 1, 0),
                               nid(i, 0, 1), nid(i + 1, 0, 1), nid(i + 1, 1, 1), nid(i, 1, 1)]))
         els.append((2, 3, 3, [nid(i, 0, 0), nid(i + 1, 0, 0), nid(i + 1, 0, 1), nid(i, 0, 1)]))  # y=0
-        els.append((2, 3, 3, [nid(i, 1, 0), nid(i + 1, 1, 0), nid(i + 1, 1, 1), nid(i, 1, 1)]))  # y=L
+        els.append((2, 3, 3, [nid(i, 1, 0), nid(i + 1, 1, 0), nid(i + 1, 1, 1), nid(i, 1, 1)]))  # y=ly
         els.append((2, 3, 4, [nid(i, 0, 0), nid(i + 1, 0, 0), nid(i + 1, 1, 0), nid(i, 1, 0)]))  # z-
         els.append((2, 3, 4, [nid(i, 0, 1), nid(i + 1, 0, 1), nid(i + 1, 1, 1), nid(i, 1, 1)]))  # z+
     els.append((2, 3, 1, [nid(0, 0, 0), nid(0, 1, 0), nid(0, 1, 1), nid(0, 0, 1)]))
@@ -31,8 +111,50 @@ def tube(nx, lx=0.1, ly=0.01, lz=0.02):
     return nodes, els
 
 
+def channel2d(nx=400, ny=40, lx=0.1, ly=0.01):
+    """Planar 2-D channel: patches inlet (x=0), outlet (x=lx), walls (y=0 and y=ly)."""
+    def classify(x, y, side):
+        return {"x-": "inlet", "x+": "outlet"}.get(side, "walls")
+    return structured2d(nx, ny, 0.0, 0.0, lx / nx, ly / ny, lambda x, y: True, classify)
+
+
+def diffraction2d(h=0.5):
+    """Sudden expansion, coordinates in MILLIMETRES, cell size h mm.
+    Channel x 0..20, y 0..10; chamber x 20..60, y -20..30.  Patches: inlet, outlet, walls."""
+    n_x, n_y = int(round(60 / h)), int(round(50 / h))
+
+    def keep(x, y):
+        return x > 20.0 or 0.0 < y < 10.0
+
+    def classify(x, y, side):
+        if side == "x-" and x < 1e-9:
+            return "inlet"
+        if side == "x+" and x > 60.0 - 1e-9:
+            return "outlet"
+        return "walls"
+    return structured2d(n_x, n_y, 0.0, -20.0, h, h, keep, classify)
+
+
+def blast3d(n=20, size=0.05):
+    """Octant (0..size)^3 for a spherical blast: symmetry planes xmin/ymin/zmin, open sides outlet."""
+    d = size / n
+    return structured3d(n, n, n, d, d, d, lambda s: {"x-": "xmin", "y-": "ymin", "z-": "zmin"}.get(s, "outlet"))
+
+
+def write(path, mesh, names=None):
+    nodes, els = mesh[0], mesh[1]
+    names = names or mesh[2]
+    meshgen.write_v2(path, nodes, els, names)
+    print("wrote %s  (%d nodes, %d elements)" % (os.path.relpath(path), len(nodes), len(els)))
+
+
 if __name__ == "__main__":
     nodes, els = tube(400)
-    meshgen.write_v2(os.path.join(here, "..", "examples", "tube1d", "mesh.msh"), nodes, els,
-                     {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls",
-                      (2, 4): "frontAndBack", (3, 9): "domain"})
+    write(os.path.join(EX, "tube1d", "mesh.msh"), (nodes, els),
+          {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"})
+    nodes, els = tube(500, lx=1.0, ly=0.02, lz=0.02)
+    write(os.path.join(EX, "shocktube_air", "mesh.msh"), (nodes, els),
+          {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"})
+    write(os.path.join(EX, "channel2d", "mesh.msh"), channel2d())
+    write(os.path.join(EX, "diffraction2d", "mesh.msh"), diffraction2d())
+    write(os.path.join(EX, "blast3d", "mesh.msh"), blast3d())

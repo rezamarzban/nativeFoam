@@ -289,5 +289,58 @@ class MeshAtTutorialSize(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class ShippedExamples(unittest.TestCase):
+    """Every example must generate cleanly; cell counts and patches are those the docs state."""
+    EXPECT = {                       # name: (cells, patch names, cells in region 0, species count)
+        "tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
+        "shocktube_air": (500, {"inlet", "outlet", "walls", "frontAndBack"}, 250, 5),
+        "channel2d": (16000, {"inlet", "outlet", "walls", "frontAndBack"}, 640, 9),
+        "diffraction2d": (8800, {"inlet", "outlet", "walls", "frontAndBack"}, 120, 9),
+        "blast3d": (8000, {"xmin", "ymin", "zmin", "outlet"}, None, 9),
+    }
+
+    def test_all(self):
+        for name, (cells, patches, region_cells, nspecies) in self.EXPECT.items():
+            with self.subTest(example=name):
+                d = tempfile.mkdtemp()
+                try:
+                    src = os.path.join(ROOT, "examples", name)
+                    for f in ("case.py", "mesh.msh"):
+                        shutil.copy(os.path.join(src, f), d)
+                    self.assertEqual(cli.run([d]), 0)
+                    out = os.path.join(d, "foam")
+                    b = read(os.path.join(out, "constant/polyMesh/boundary"))
+                    for pn in patches:
+                        self.assertIn("    %s\n" % pn, b)
+                    o = read(os.path.join(out, "constant/polyMesh/owner"))
+                    self.assertIn("nCells:%d" % cells, o)
+                    spec = read(os.path.join(out, "constant/foam/species.foam"))
+                    self.assertIn("species\n%d\n" % nspecies, spec)
+                    for f in ("0/p", "0/T", "0/U", "system/controlDict", "constant/thermophysicalProperties"):
+                        self.assertTrue(os.path.isfile(os.path.join(out, f)))
+                    if region_cells is not None:
+                        p = read(os.path.join(out, "0/p"))
+                        hi = max(float(v) for v in p.split("\n")
+                                 if v.replace(".", "").replace("e+", "").isdigit())
+                        self.assertEqual(sum(1 for v in p.split("\n") if v == "%.12g" % hi), region_cells)
+                finally:
+                    shutil.rmtree(d)
+
+    def test_example_meshes_match_generator(self):
+        # examples/*/mesh.msh must be what tools/make_example_mesh.py writes
+        d = tempfile.mkdtemp()
+        try:
+            for name, mesh in (("tube1d", make_example_mesh.tube(400)),
+                               ("channel2d", make_example_mesh.channel2d()),
+                               ("blast3d", make_example_mesh.blast3d())):
+                names = mesh[2] if len(mesh) == 3 else {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls",
+                                                      (2, 4): "frontAndBack", (3, 9): "domain"}
+                path = os.path.join(d, name + ".msh")
+                meshgen.write_v2(path, mesh[0], mesh[1], names)
+                self.assertEqual(read(path), read(os.path.join(ROOT, "examples", name, "mesh.msh")), name)
+        finally:
+            shutil.rmtree(d)
+
+
 if __name__ == "__main__":
     unittest.main()

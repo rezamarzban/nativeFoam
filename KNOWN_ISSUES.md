@@ -19,3 +19,9 @@
    different ambient pressure use `shock_stop_x` deliberately.
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
+9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
+   OpenFOAM yet except through the CI job (`tube1d`, `shocktube_air`). `chemistry = "off"` (used by `shocktube_air`)
+   drops the DLB libraries from `controlDict`; that combination is untested. The file listing in
+   `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run.
+10. The meshes in `examples/` are written by `tools/make_example_mesh.py`, not by Gmsh; a test checks that the
+    committed files equal the generator's output.

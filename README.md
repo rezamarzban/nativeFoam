@@ -62,10 +62,16 @@ The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private
 The Gmsh mesh is converted to `constant/polyMesh` in Python (tets, hexes, prisms, pyramids; a pure 2-D mesh is
 extruded to one cell with an `empty` front/back patch).
 
+## Examples
+Five ready-to-run, documented examples in [`examples/`](examples/README.md): `tube1d` (1-D, with the full description of
+the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)), `shocktube_air` (non-reacting
+Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm, sudden expansion)
+and `blast3d` (3-D octant, sphere region, symmetry planes).
+
 ## Run with the ghcr.io image
 ```
 docker run -it --rm -v $PWD:/work ghcr.io/rezamarzban/detonationfoam:latest
-cd /work/examples/tube1d/foam && detonationFoam_V2.0
+cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ```
 (build of the image: [rezamarzban/detonationFoam-arm64](https://github.com/rezamarzban/detonationFoam-arm64))
 
