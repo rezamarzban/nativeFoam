@@ -310,6 +310,12 @@ def load(path):
     p.n_procs = int(_num(env, "n_procs", positive=True))
     p.thickness = None if env["thickness"] is None else _num(env, "thickness", positive=True)
     p.shock_stop_x = None if env["shock_stop_x"] is None else _num(env, "shock_stop_x")
+    if p.shock_stop_x is not None and p.pressure > 101425.0:
+        raise NativeFoamError(
+            "'shock_stop_x' cannot be used with pressure = %g Pa: detonationFoam treats every cell "
+            "with p > 101425 Pa as 'shocked', so it would stop at the first step. Remove "
+            "'shock_stop_x' (and stop with end_time) or use an ambient pressure <= 101425 Pa"
+            % p.pressure)
 
     for key, allowed in (("solver_type", SOLVER_TYPES), ("flux_scheme", FLUX_SCHEMES),
                          ("chemistry", CHEMISTRY)):

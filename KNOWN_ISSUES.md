@@ -14,9 +14,11 @@
    Give your own `reactions/thermo/species` files for a different mechanism (a CHEMKIN converter is planned).
 5. **Only the built-in `NH3-33` mechanism is shipped**, and `NS_mixtureAverage` (needs `binaryDiff`, species mu/lambda
    files) is not generated. `momentumTransport` is always `laminar`; no dynamic mesh, no ROUNDSchemes options.
-6. `SW_position_limit`: detonationFoam stops when cells with p > 101425 Pa reach this x (its own default is 1.0 m).
-   nativeFoam writes 1e30 unless `shock_stop_x` is given. The test uses 101325 Pa as reference, so with a much
-   different ambient pressure use `shock_stop_x` deliberately.
+6. `SW_position_limit` / "Leading shock location": detonationFoam stops when cells with `p > 101425 Pa` (fixed
+   threshold) reach this x; its own default is 1.0 m. nativeFoam writes 1e30 unless `shock_stop_x` is given, and
+   refuses `shock_stop_x` when the ambient pressure is above 101425 Pa (the solver would stop at step 1). If the
+   pressures in your case never exceed 101425 Pa the logged "Leading shock location" stays 0 (as in `shocktube_air`);
+   measure shock positions from the field files instead.
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
@@ -25,3 +27,9 @@
    `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run.
 10. The meshes in `examples/` are written by `tools/make_example_mesh.py`, not by Gmsh; a test checks that the
     committed files equal the generator's output.
+11. **Tools (`calc`, `post`, `gif`) limits.** The calculators support the reaction types of the shipped mechanism
+    (Arrhenius, third-body, Lindemann/Troe; other OpenFOAM types give an error). Equilibrium needs T >= 400 K.
+    ZND uses a first/second-order linearly implicit scheme; very stiff mechanisms (full 33 species) are slower. Results were
+    checked for internal consistency and against literature ranges for H2-air, not against Cantera/CEA.
+    `post`/`gif` read ASCII results of serial (or reconstructed) runs only; the GIF rasteriser is pure Python (slow above ~1e5
+    cells) and slices are axis-aligned. The front detector is a threshold on `p`, see docs/TOOLS.md.

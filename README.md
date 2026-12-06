@@ -11,7 +11,7 @@ mycase/
 python3 bin/nativefoam mycase          # -> mycase/foam/  (standard OpenFOAM case)
 cd mycase/foam && detonationFoam_V2.0  # or decomposePar + mpirun ... -parallel
 ```
-Pure Python 3 (>= 3.8), standard library only. OpenFOAM is **not** needed to generate a case.
+Pure Python 3 (>= 3.8), standard library only (including the GIF writer). OpenFOAM is **not** needed to generate a case.
 nativeFoam only writes input files; running, post-processing and everything else is plain OpenFOAM.
 
 Current profile: **detonationFoam** ([JieSun-pku/detonationFoam](https://github.com/JieSun-pku/detonationFoam), branch
@@ -61,6 +61,15 @@ The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private
 `tutorials/1D_NH3_O2_cracking_0.3_detonation` when given the same parameters (unit test `TutorialRegression`).
 The Gmsh mesh is converted to `constant/polyMesh` in Python (tets, hexes, prisms, pyramids; a pure 2-D mesh is
 extruded to one cell with an `empty` front/back patch).
+
+## Tools: calculators, post-processing, GIF
+```bash
+nativefoam calc cj mycase        # D_CJ, CJ/von Neumann states   (also: mixture equilibrium znd ignition budget)
+nativefoam calc znd mycase       # reaction-zone length and 'cells per induction length' of YOUR mesh
+nativefoam post front mycase/foam --cj   # measured front speed / D_CJ   (also: info history probe profile integrals csv)
+nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map, 3-D slice)
+```
+See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
 Five ready-to-run, documented examples in [`examples/`](examples/README.md): `tube1d` (1-D, with the full description of

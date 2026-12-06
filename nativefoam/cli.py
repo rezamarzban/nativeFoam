@@ -16,7 +16,11 @@ def build_parser():
     ap = argparse.ArgumentParser(
         prog="nativefoam",
         description="Create OpenFOAM-8 input files (detonationFoam profile) from "
-                    "one parameter file (case.py) and one Gmsh mesh.")
+                    "one parameter file (case.py) and one Gmsh mesh.",
+        epilog="Other tools:  nativefoam calc ...   (mixture, equilibrium, cj, znd, ignition, budget)\n"
+               "              nativefoam post ...   (info, history, front, probe, profile, integrals, csv)\n"
+               "              nativefoam gif ...    (animated GIF of a field)",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("case", help="case directory (containing case.py) or the "
                                  "path of a parameter file")
     ap.add_argument("-o", "--output", help="output directory (default: <case dir>/foam)")
@@ -73,7 +77,21 @@ def run(argv=None):
     return 0
 
 
+SUBCOMMANDS = ("calc", "post", "gif")
+
+
 def main(argv=None):
+    try:                                   # 'nativefoam post ... | head' must not print a traceback
+        import signal
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    except (ImportError, AttributeError, ValueError):
+        pass
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in SUBCOMMANDS and not os.path.isfile(os.path.join(argv[0], "case.py")):
+        name, rest = argv[0], argv[1:]
+        mod = __import__("nativefoam." + {"calc": "calc", "post": "post", "gif": "animate"}[name],
+                         fromlist=["main"])
+        return mod.main(rest)
     try:
         return run(argv)
     except NativeFoamError as e:

@@ -41,8 +41,15 @@ jobs:
               checkMesh | tee log.checkMesh
               timeout 1500 detonationFoam_V2.0 | tee log.solver
               grep -q "^End" log.solver'
+      - name: Post-process the run (front, history, GIF)
+        run: |
+          python3 bin/nativefoam post info examples/${{ matrix.example }}/foam
+          python3 bin/nativefoam post history examples/${{ matrix.example }}/foam
+          python3 bin/nativefoam gif examples/${{ matrix.example }}/foam p -o examples/${{ matrix.example }}/foam/p.gif
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.example }}-logs
-          path: examples/${{ matrix.example }}/foam/log.*
+          path: |
+            examples/${{ matrix.example }}/foam/log.*
+            examples/${{ matrix.example }}/foam/p.gif

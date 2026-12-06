@@ -59,7 +59,11 @@ Restart: set `startFrom latestTime;` in `system/controlDict` (and a larger `endT
 
 ## 4. The solver log (worth keeping)
 The solver prints to the terminal only, so always use `| tee log.solver` (the CI job does). Each step prints
-`Time = ...`, the Courant numbers and `Leading shock location = ... m` (largest x of a cell with p > 101425 Pa).
+`Time = ...`, the Courant numbers, `min/max(p)`, `min/max(T)` and `Leading shock location = ... m`.
+**Caution:** that last number is the largest x of a cell with `p > 101425 Pa` (a fixed threshold, not relative to the
+initial pressure). It is only a shock position when the undisturbed gas is at or below 1 atm and the shock raises
+it above 101425 Pa; otherwise it is 0 (e.g. `shocktube_air`, whose highest pressure is 1e5 Pa) or jumps to the end of
+the domain (undisturbed pressure above 101425 Pa). nativeFoam refuses `shock_stop_x` in the latter case.
 Shock/detonation position and speed from the log:
 ```bash
 awk '/^Time = /{t=$3} /Leading shock location/{print t, $5}' log.solver > shock.dat

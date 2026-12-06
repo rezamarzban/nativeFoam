@@ -289,6 +289,52 @@ class MeshAtTutorialSize(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class ShockStopTests(unittest.TestCase):
+    def test_rejects_high_ambient_pressure(self):
+        d = tempfile.mkdtemp()
+        try:
+            write_case(d, H2AIR + "pressure = 202650\nshock_stop_x = 0.05\n")
+            with self.assertRaises(NativeFoamError) as c:
+                params.load(d)
+            self.assertIn("101425", str(c.exception))
+        finally:
+            shutil.rmtree(d)
+
+
+class ShockTubeCheckTool(unittest.TestCase):
+    """tools/shocktube_check.py must accept the exact solution and reject a wrong one."""
+
+    def make(self, shift=0.0):
+        import shocktube_check as sc
+        ex = sc.Exact(1e5, 348.4, 1e4, 278.7, 0.5, 6e-4, 1.4, 8314.462 / (0.21 * 31.998 + 0.79 * 28.014))
+        d = tempfile.mkdtemp()
+        td = os.path.join(d, "6e-04")
+        os.makedirs(td)
+        n = 500
+        vals = [ex.at((i + .5) / n - shift) for i in range(n)]
+        for name, col, vec in (("p", 0, False), ("T", 1, False), ("rho", 2, False), ("U", 3, True)):
+            with open(os.path.join(td, name), "w") as f:
+                f.write("FoamFile\n{\n}\ninternalField nonuniform List<%s>\n%d\n(\n"
+                        % ("vector" if vec else "scalar", n))
+                for v in vals:
+                    f.write("(%.10g 0 0)\n" % v[col] if vec else "%.10g\n" % v[col])
+                f.write(")\n;\n")
+        return sc, d
+
+    def test_exact_passes_shifted_fails(self):
+        import io
+        sc, d = self.make()
+        try:
+            self.assertTrue(sc.check(d, out=io.StringIO()))
+        finally:
+            shutil.rmtree(d)
+        sc, d = self.make(shift=0.05)          # whole wave pattern 50 mm off: must be reported
+        try:
+            self.assertFalse(sc.check(d, out=io.StringIO()))
+        finally:
+            shutil.rmtree(d)
+
+
 class ShippedExamples(unittest.TestCase):
     """Every example must generate cleanly; cell counts and patches are those the docs state."""
     EXPECT = {                       # name: (cells, patch names, cells in region 0, species count)
