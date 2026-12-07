@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -352,16 +354,30 @@ class ShippedExamples(unittest.TestCase):
         "blast2d": (2500, {"xmin", "ymin", "outlet", "frontAndBack"}, 52, 9),
         "step2d": (4032, {"inlet", "outlet", "walls", "frontAndBack"}, None, 5),
         "tet_blast3d": (10368, {"xmin", "ymin", "zmin", "outlet"}, 72, 9),
+        "h2_argon1d": (1000, {"inlet", "outlet", "walls", "frontAndBack"}, 50, 9),
+        "riemann2d": (6400, {"west", "east", "south", "north", "frontAndBack"}, 1600, 5),
+        "flatplate2d": (2400, {"inlet", "outlet", "top", "symLead", "plate", "frontAndBack"}, None, 5),
+        "shock_block2d": (6272, {"inlet", "outlet", "walls", "block", "frontAndBack"}, 960, 5),
+        "mixed_blast3d": (4396, {"xmin", "ymin", "zmin", "outlet"}, 105, 9),
+        "jet2d": (7200, {"axis", "inlet", "ambient", "nozzlewall", "frontAndBack"}, None, 6),
+        "onestep_mechanism1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 7),
     }
+
+    @staticmethod
+    def copy_example(name, d):
+        """case.py, mesh.msh and, if the example has one, its mech/ folder (own mechanism files)."""
+        src = os.path.join(ROOT, "examples", name)
+        for f in ("case.py", "mesh.msh"):
+            shutil.copy(os.path.join(src, f), d)
+        if os.path.isdir(os.path.join(src, "mech")):
+            shutil.copytree(os.path.join(src, "mech"), os.path.join(d, "mech"))
 
     def test_all(self):
         for name, (cells, patches, region_cells, nspecies) in self.EXPECT.items():
             with self.subTest(example=name):
                 d = tempfile.mkdtemp()
                 try:
-                    src = os.path.join(ROOT, "examples", name)
-                    for f in ("case.py", "mesh.msh"):
-                        shutil.copy(os.path.join(src, f), d)
+                    self.copy_example(name, d)
                     self.assertEqual(cli.run([d]), 0)
                     out = os.path.join(d, "foam")
                     b = read(os.path.join(out, "constant/polyMesh/boundary"))
@@ -411,9 +427,7 @@ class NewExampleDetails(unittest.TestCase):
     @staticmethod
     def generate(name):
         d = tempfile.mkdtemp()
-        src = os.path.join(ROOT, "examples", name)
-        for f in ("case.py", "mesh.msh"):
-            shutil.copy(os.path.join(src, f), d)
+        ShippedExamples.copy_example(name, d)
         assert cli.run([d]) == 0
         return d, os.path.join(d, "foam")
 
@@ -493,6 +507,152 @@ class NewExampleDetails(unittest.TestCase):
                                  read(os.path.join(ROOT, "nativefoam/data/mechanisms/NH3-33", f + ".foam")))
         finally:
             shutil.rmtree(d)
+
+
+class MoreExampleDetails(unittest.TestCase):
+    """Features of h2_argon1d, riemann2d, flatplate2d, shock_block2d, mixed_blast3d, jet2d, onestep_mechanism1d."""
+
+    generate = staticmethod(NewExampleDetails.generate)
+
+    @staticmethod
+    def field(out, name):
+        """Cell values of a nonuniform 0/<name> field: floats (scalar) or tuples (vector)."""
+        t = read(os.path.join(out, "0", name))
+        m = re.search(r"internalField\s+nonuniform\s+List<\w+>\s*(\d+)\s*\((.*?)\n\)\s*;", t, re.S)
+        body = m.group(2)
+        if "(" in body:
+            vals = [tuple(float(x) for x in v.split()) for v in re.findall(r"\(([^()]*)\)", body)]
+        else:
+            vals = [float(v) for v in body.split()]
+        assert len(vals) == int(m.group(1))
+        return vals
+
+    def test_h2_argon_has_argon_and_a_stop_position(self):
+        d, out = self.generate("h2_argon1d")
+        try:
+            self.assertTrue(os.path.isfile(os.path.join(out, "0/AR")))
+            self.assertFalse(os.path.exists(os.path.join(out, "0/N2")))
+            self.assertRegex(read(os.path.join(out, "constant/solverTypeProperties")), r"SW_position_limit\s+0\.09;")
+            self.assertIn("HLL", read(os.path.join(out, "system/fvSchemes")))
+            self.assertIn("1500", read(os.path.join(out, "0/T")))                      # the driver is 1500 K
+        finally:
+            shutil.rmtree(d)
+
+    def test_riemann_quadrants(self):
+        d, out = self.generate("riemann2d")
+        try:
+            u = self.field(out, "U")
+            count = lambda v: sum(1 for x in u if all(abs(a - b) < 1e-9 for a, b in zip(x, v)))
+            self.assertEqual(count((0, 0, 0)), 1600)                # NE background
+            self.assertEqual(count((709.3, 0, 0)), 1600)            # NW
+            self.assertEqual(count((709.3, 709.3, 0)), 1600)        # SW
+            self.assertEqual(count((0, 709.3, 0)), 1600)            # SE
+            p = self.field(out, "p")
+            self.assertEqual(sorted(set(p)), [2900.0, 30000.0, 150000.0])
+            self.assertEqual(p.count(30000.0), 3200)
+            # cell 0 is the south-west corner, the last cell the north-east corner
+            self.assertEqual(p[0], 2900.0)
+            self.assertEqual(p[-1], 150000.0)
+        finally:
+            shutil.rmtree(d)
+
+    def test_flatplate_graded_mesh_wall_and_automatic_symmetry(self):
+        d, out = self.generate("flatplate2d")
+        try:
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"symLead\s*\{\s*type\s+symmetryPlane;")      # recognised from the name
+            self.assertRegex(b, r"plate\s*\{\s*type\s+wall;")
+            pts = read(os.path.join(out, "constant/polyMesh/points"))
+            ys = sorted(set(round(float(m), 9) for m in re.findall(r"\([-0-9.e+]+ ([-0-9.e+]+) [-0-9.e+]+\)", pts)))
+            self.assertEqual(len(ys), 41)
+            self.assertAlmostEqual(ys[1] - ys[0], 4e-5, places=9)                    # first cell at the wall
+            self.assertAlmostEqual((ys[-1] - ys[-2]) / (ys[1] - ys[0]), 1.085 ** 39, delta=0.05)
+            u = read(os.path.join(out, "0/U"))
+            self.assertRegex(u, r"plate\s*\{\s*type fixedValue;\s*value uniform \(0 0 0\);")      # no slip
+            self.assertRegex(u, r"symLead\s*\{\s*type symmetryPlane;")
+            t = read(os.path.join(out, "0/T"))
+            self.assertRegex(t, r"plate\s*\{\s*type fixedValue;\s*value uniform 300;")             # isothermal
+            self.assertIn("NS_Sutherland", read(os.path.join(out, "constant/solverTypeProperties")))
+        finally:
+            shutil.rmtree(d)
+
+    def test_triangle_mesh_becomes_prisms(self):
+        d, out = self.generate("shock_block2d")
+        try:
+            faces = read(os.path.join(out, "constant/polyMesh/faces"))
+            tri = len(re.findall(r"^3\(", faces, re.M))
+            quad = len(re.findall(r"^4\(", faces, re.M))
+            self.assertEqual(tri, 2 * 6272)                  # a triangle front and back for every prism
+            self.assertEqual(quad, 9544)                     # one quad side per triangle edge
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"frontAndBack\s*\{[^}]*nFaces\s+12544;")
+            self.assertRegex(b, r"block\s*\{[^}]*nFaces\s+16;")
+            z = [float(m) for m in re.findall(r"\([-0-9.e+]+ [-0-9.e+]+ ([-0-9.e+]+)\)",
+                                              read(os.path.join(out, "constant/polyMesh/points")))]
+            self.assertAlmostEqual(max(z) - min(z), 0.0025, places=9)                # thickness = 2.5 mm
+            self.assertIn("HLLCP", read(os.path.join(out, "system/fvSchemes")))
+            u = read(os.path.join(out, "0/U"))
+            self.assertRegex(u, r"inlet\s*\{\s*type fixedValue;\s*value uniform \(434\.9 0 0\);")
+        finally:
+            shutil.rmtree(d)
+
+    def test_mixed_mesh_has_hexes_and_pyramids(self):
+        d, out = self.generate("mixed_blast3d")
+        try:
+            faces = read(os.path.join(out, "constant/polyMesh/faces"))
+            self.assertEqual(len(re.findall(r"^3\(", faces, re.M)), 720)           # 4 triangles per pyramid, shared in pairs
+            self.assertEqual(len(re.findall(r"^4\(", faces, re.M)), 13056)
+            o = read(os.path.join(out, "constant/polyMesh/owner"))
+            self.assertIn("nCells:4396", o)
+            self.assertIn("nInternalFaces:12240", o)         # 5 faces per pyramid + 6 per hexahedron = 2 * internal + 1536 boundary
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertNotIn("defaultFaces", b)
+            for patch, n in (("xmin", 256), ("ymin", 256), ("zmin", 256), ("outlet", 768)):
+                self.assertRegex(b, r"%s\s*\{[^}]*nFaces\s+%d;" % (patch, n))
+        finally:
+            shutil.rmtree(d)
+
+    def test_jet_inlet_carries_its_own_gas(self):
+        d, out = self.generate("jet2d")
+        try:
+            he = read(os.path.join(out, "0/HE"))
+            self.assertRegex(he, r"inlet\s*\{\s*type fixedValue;\s*value uniform 1;")
+            self.assertIn("internalField   uniform 0;", he)                         # no helium in the domain
+            n2 = read(os.path.join(out, "0/N2"))
+            self.assertRegex(n2, r"inlet\s*\{\s*type fixedValue;\s*value uniform 0;")
+            self.assertRegex(read(os.path.join(out, "0/U")), r"inlet\s*\{\s*type fixedValue;\s*value uniform \(1019 0 0\);")
+            p = read(os.path.join(out, "0/p"))
+            self.assertRegex(p, r"inlet\s*\{\s*type fixedValue;\s*value uniform 300000;")
+            self.assertRegex(p, r"ambient\s*\{\s*type fixedValue;\s*value uniform 101325;")
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"inlet\s*\{[^}]*nFaces\s+5;")
+            self.assertRegex(b, r"nozzlewall\s*\{[^}]*nFaces\s+55;")
+        finally:
+            shutil.rmtree(d)
+
+    def test_onestep_uses_the_user_files(self):
+        d, out = self.generate("onestep_mechanism1d")
+        try:
+            mech = os.path.join(ROOT, "examples", "onestep_mechanism1d", "mech")
+            r = read(os.path.join(out, "constant/foam/reactions.foam"))
+            self.assertIn("one-step-H2-oxidation", r)
+            self.assertEqual(len(re.findall(r"type\s+irreversibleArrhenius", r)), 1)
+            self.assertEqual(read(os.path.join(out, "constant/foam/species.foam")).split(), read(os.path.join(mech, "species.foam")).split())
+            self.assertEqual(int(re.search(r"species\s+(\d+)", read(os.path.join(out, "constant/foam/species.foam"))).group(1)), 7)
+            self.assertNotIn("NH3", read(os.path.join(out, "constant/foam/thermo.foam")).split())
+        finally:
+            shutil.rmtree(d)
+
+    def test_onestep_ignition_is_calibrated_and_equilibrium_works(self):
+        # the numbers printed in examples/onestep_mechanism1d/README.md
+        from nativefoam import calc
+        ex = os.path.join(ROOT, "examples", "onestep_mechanism1d")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = calc.main(["znd", ex])
+        self.assertEqual(rc, 0)
+        m = re.search(r"induction length \(max dxi/dx\)\s+([0-9.e+-]+) m", buf.getvalue())
+        self.assertAlmostEqual(float(m.group(1)), 2.229e-4, delta=0.1e-4)         # full mechanism: 2.08e-4
 
 
 class HeliumArgonReference(unittest.TestCase):

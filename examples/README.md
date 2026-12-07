@@ -21,29 +21,47 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [blast2d](blast2d/) | circular blast in 2-D, quadrant with symmetry lines, disc = `cylinder` along z | 2 500 | Euler | 2.5e-5 s |
 | [step2d](step2d/) | Mach 2 over a forward-facing step: `inlet` with velocity and `pressureOutlet`, non-reacting air | 4 032 | Euler | 6e-4 s |
 | [tet_blast3d](tet_blast3d/) | the blast of `blast3d` on a **tetrahedral** mesh | 10 368 | Euler | 2e-5 s |
+| [h2_argon1d](h2_argon1d/) | argon-diluted 2H2+O2+7Ar tube at 20 kPa: `inert`, `HLL` + `vanLeer`, 1-D `shock_stop_x`; 4.7 cells per induction length | 1 000 | Euler | 6e-5 s / x = 90 mm |
+| [riemann2d](riemann2d/) | four-quadrant 2-D Riemann problem: several `box` regions with `U`, four open patches, `AUSMPlusUp` + `vanAlbada` | 6 400 | Euler | 5e-4 s |
+| [flatplate2d](flatplate2d/) | viscous Mach 2 boundary layer: **graded mesh**, no-slip isothermal `wall`, patch `symLead` -> symmetry by its name | 2 400 | NS_Sutherland | 3.4e-4 s |
+| [shock_block2d](shock_block2d/) | shock diffraction over a square block on a **triangle mesh** (-> prisms), `thickness`, `HLLCP`, post-shock `inlet` | 6 272 | Euler | 2.4e-4 s |
+| [mixed_blast3d](mixed_blast3d/) | the blast of `blast3d` on a **mixed hexahedra + pyramids** mesh | 4 396 | Euler | 1.5e-5 s |
+| [jet2d](jet2d/) | sonic helium jet into air: `inlet` with its own `composition`, `inlet` + `wall` on one side, `pressureOutlet`, `AUSMPlus` | 7 200 | Euler | 1e-4 s |
+| [onestep_mechanism1d](onestep_mechanism1d/) | **your own mechanism files** (`mechanism = dict(...)`): a one-step H2 reaction fitted to the ZND induction length | 400 | NS_Sutherland | 3e-5 s |
 
-Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air` and
-`step2d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air species, 7 in all) and `nh3_tube1d` (all 33).
+Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air`,
+`step2d`, `riemann2d`, `flatplate2d` and `shock_block2d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
+species, 7 in all), `jet2d` (He and the five air species, 6), `h2_argon1d` (the H2/O2 subset with AR instead of N2), `onestep_mechanism1d`
+(7 species and one reaction from its own `mech/` files) and `nh3_tube1d` (all 33).
 These are **demonstration** cases at deliberately small sizes; they show how to set a case up, not converged physics.
 None of them has been run end to end in OpenFOAM by the author (see `KNOWN_ISSUES.md`). The CI job runs `tube1d` and
-`shocktube_air` as required checks and the eight newest examples (from `shocktube_heliumargon` on) as short,
+`shocktube_air` as required checks and the fifteen newest examples (from `shocktube_heliumargon` on) as short,
 non-blocking (experimental) smoke runs.
 
 ### Where to find a feature
 | feature | examples |
 |---|---|
-| `box` region | `tube1d`, `shocktube_air`, `channel2d`, `diffraction2d`, `shocktube_heliumargon`, `nh3_tube1d`, `stratified1d` |
-| `sphere` region | `blast3d`, `tet_blast3d` |
+| `box` region | `tube1d`, `shocktube_air`, `channel2d`, `diffraction2d`, `shocktube_heliumargon`, `nh3_tube1d`, `stratified1d`, `h2_argon1d`, `riemann2d` (three boxes with `U`), `shock_block2d`, `onestep_mechanism1d` |
+| `sphere` region | `blast3d`, `tet_blast3d`, `mixed_blast3d` |
 | `cylinder` region | `cylinder_driver3d` (axis along x), `blast2d` (axis along z: a disc) |
 | region `composition` (other gases or mixtures in the same domain) | `stratified1d`, `shocktube_heliumargon` |
-| boundary `inlet` with `U`, boundary `pressureOutlet` | `step2d` |
+| boundary `inlet` with `U`, boundary `pressureOutlet` | `step2d`, `jet2d`, `flatplate2d` (`inlet` only), `shock_block2d` (`inlet` only) |
 | boundary `symmetry` | `channel2d`, `blast3d`, `blast2d`, `tet_blast3d` |
-| 2-D mesh, automatic `empty` extrusion | `channel2d`, `diffraction2d`, `blast2d`, `step2d` |
+| 2-D mesh, automatic `empty` extrusion | `channel2d`, `diffraction2d`, `blast2d`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d` (triangles), `jet2d` |
 | full 33-species mechanism (no `species` line) | `nh3_tube1d` |
-| `chemistry = "off"` | `shocktube_air`, `shocktube_heliumargon`, `step2d` |
+| `chemistry = "off"` | `shocktube_air`, `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d` |
 | tetrahedral mesh / mesh in millimetres (`scale`) | `tet_blast3d` / `diffraction2d` |
-| exact or analytical reference values | `shocktube_air`, `shocktube_heliumargon` (`exact.py`), `step2d` (shock relations) |
-| `calc ignition` / `calc cj` / `calc znd` comparisons | `ignition_tube1d` / `stratified1d`, `nh3_tube1d` / every reacting case |
+| triangle 2-D mesh (prisms), `thickness` | `shock_block2d` |
+| mixed cell types (hexahedra + pyramids) | `mixed_blast3d` |
+| non-uniform (graded) mesh | `flatplate2d` |
+| viscous solver with no-slip isothermal `wall` | `flatplate2d` |
+| patch type taken from its name (`sym...` -> symmetry) | `flatplate2d` (`symLead`) |
+| `inlet` with its own `composition` | `jet2d` |
+| your own `mechanism` files | `onestep_mechanism1d` |
+| explicit `inert` (argon) | `h2_argon1d`, `shocktube_heliumargon` |
+| every `flux_scheme` / `reconstruction` shown | `Kurganov`: `tube1d`, `flatplate2d`; `HLL` + `vanLeer`: `h2_argon1d`; `HLLC`: many; `HLLCP` + `vanAlbada`: `shock_block2d`; `AUSMPlus`: `jet2d`; `AUSMPlusUp` + `vanAlbada`: `riemann2d` |
+| exact or analytical reference values | `shocktube_air`, `shocktube_heliumargon` (`exact.py`), `step2d`, `shock_block2d` (shock relations), `riemann2d` (published states, rescaled) |
+| `calc ignition` / `calc cj` / `calc znd` comparisons | `ignition_tube1d`, `onestep_mechanism1d` / `stratified1d`, `h2_argon1d`, `nh3_tube1d` / every reacting case |
 
 Meshes were written without Gmsh by `tools/make_example_mesh.py` (re-run it to regenerate them; the registry
 `EXAMPLE_MESHES` in that file lists the mesh of every example). For your own

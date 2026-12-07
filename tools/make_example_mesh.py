@@ -220,6 +220,134 @@ def tet_blast3d(n=12, size=0.05):
     return nodes, els, names
 
 
+# ------------------------------------------------- non-uniform / triangle / mixed meshes
+def lattice2d(xs, ys, keep, classify, tri=False):
+    """Quad (or, with tri=True, triangle) mesh on the lattice xs x ys (lists of node coordinates, so the
+    spacing may vary); cells whose centre fails keep(xc, yc) are left out.
+    classify(xm, ym, side) -> patch name of a boundary edge ('x-', 'x+', 'y-', 'y+').
+    The triangles are the two halves of each quad cut along its (0,0)-(1,1) diagonal."""
+    nx, ny = len(xs) - 1, len(ys) - 1
+
+    def nid(i, j):
+        return 1 + i + (nx + 1) * j
+    cells = [(i, j) for j in range(ny) for i in range(nx)
+             if keep(0.5 * (xs[i] + xs[i + 1]), 0.5 * (ys[j] + ys[j + 1]))]
+    cset = set(cells)
+    used, els, names, tags = set(), [], {}, {}
+
+    def tag(name):
+        if name not in tags:
+            tags[name] = len(tags) + 1
+            names[(1, tags[name])] = name
+        return tags[name]
+    for i, j in cells:
+        q = [nid(i, j), nid(i + 1, j), nid(i + 1, j + 1), nid(i, j + 1)]
+        used.update(q)
+        if tri:
+            els.append((2, 2, 9, [q[0], q[1], q[2]]))
+            els.append((2, 2, 9, [q[0], q[2], q[3]]))
+        else:
+            els.append((2, 3, 9, q))
+        sides = (("y-", (i, j - 1), (q[0], q[1]), 0.5 * (xs[i] + xs[i + 1]), ys[j]),
+                 ("x+", (i + 1, j), (q[1], q[2]), xs[i + 1], 0.5 * (ys[j] + ys[j + 1])),
+                 ("y+", (i, j + 1), (q[2], q[3]), 0.5 * (xs[i] + xs[i + 1]), ys[j + 1]),
+                 ("x-", (i - 1, j), (q[3], q[0]), xs[i], 0.5 * (ys[j] + ys[j + 1])))
+        for side, nb, edge, xm, ym in sides:
+            if nb not in cset:
+                els.append((1, 1, tag(classify(xm, ym, side)), list(edge)))
+    names[(2, 9)] = "domain"
+    nodes = {}
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            if nid(i, j) in used:
+                nodes[nid(i, j)] = (xs[i], ys[j], 0.0)
+    return nodes, els, names
+
+
+def _uniform(n, length, start=0.0):
+    return [start + length * i / n for i in range(n + 1)]
+
+
+def riemann2d(n=80, size=1.0):
+    """Unit square for the four-quadrant Riemann problem: all four sides open (west, east, south, north)."""
+    def classify(x, y, side):
+        return {"x-": "west", "x+": "east", "y-": "south", "y+": "north"}[side]
+    xs = _uniform(n, size)
+    return lattice2d(xs, xs, lambda x, y: True, classify)
+
+
+def flatplate2d(nx=60, ny=40, lx=0.12, plate_x=0.02, dy1=4e-5, ratio=1.085):
+    """Supersonic flat plate: x uniform (lx / nx), y geometrically graded from dy1 with the given ratio.
+    Patches: inlet (x=0), outlet (x=lx), top, symLead (bottom, x < plate_x), plate (bottom, x >= plate_x)."""
+    ys = [0.0]
+    for j in range(ny):
+        ys.append(ys[-1] + dy1 * ratio ** j)
+
+    def classify(x, y, side):
+        if side == "x-":
+            return "inlet"
+        if side == "x+":
+            return "outlet"
+        if side == "y+":
+            return "top"
+        return "symLead" if x < plate_x else "plate"
+    return lattice2d(_uniform(nx, lx), ys, lambda x, y: True, classify)
+
+
+def shock_block2d(nx=80, ny=40, h=0.0025, block=(0.06, 0.04, 0.08, 0.06)):
+    """TRIANGLE mesh (each square of size h is cut into two triangles) of a 200 x 100 mm channel with a square
+    block (x0, y0, x1, y1 in metres) removed.  Patches: inlet, outlet, walls (top, bottom), block."""
+    x0, y0, x1, y1 = block
+
+    def keep(x, y):
+        return not (x0 < x < x1 and y0 < y < y1)
+
+    def classify(x, y, side):
+        if side == "x-":
+            return "inlet"
+        if side == "x+":
+            return "outlet"
+        if x0 - 1e-9 <= x <= x1 + 1e-9 and y0 - 1e-9 <= y <= y1 + 1e-9:
+            return "block"
+        return "walls"
+    return lattice2d(_uniform(nx, nx * h), _uniform(ny, ny * h), keep, classify, tri=True)
+
+
+def jet2d(nx=120, ny=60, d=0.0005, half_width=0.0025):
+    """Half of a planar jet (symmetry axis y = 0): domain 60 x 30 mm.  Left side: nozzle exit `inlet` for
+    y < half_width, `nozzlewall` above it.  Bottom: axis.  Top and right: ambient."""
+    def classify(x, y, side):
+        if side == "x-":
+            return "inlet" if y < half_width else "nozzlewall"
+        if side == "y-":
+            return "axis"
+        return "ambient"
+    return lattice2d(_uniform(nx, nx * d), _uniform(ny, ny * d), lambda x, y: True, classify)
+
+
+def mixed_blast3d(n=16, size=0.04, core=0.012):
+    """Octant (0..size)^3 of a spherical blast, hexahedral except in the core: every hexahedron whose centre
+    is closer than `core` to the origin is replaced by SIX PYRAMIDS (square faces as bases, apex at the
+    hexahedron centre).  The bases are the old faces, so the mesh stays conforming."""
+    nodes, els, names = blast3d(n, size)
+    top = max(nodes)
+    out, new_nodes = [], dict(nodes)
+    faces = ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+    for d, et, ph, ids in els:
+        if d == 3 and et == 5:
+            pts = [nodes[i] for i in ids]
+            c = tuple(sum(p[k] for p in pts) / 8.0 for k in range(3))
+            if sum(v * v for v in c) < core * core:
+                top += 1
+                new_nodes[top] = c
+                for f in faces:
+                    out.append((3, 7, ph, [ids[f[0]], ids[f[1]], ids[f[2]], ids[f[3]], top]))
+                continue
+        out.append((d, et, ph, ids))
+    return new_nodes, out, names
+
+
+H2_ARGON_CELLS, H2_ARGON_LENGTH = 1000, 0.1     # see examples/h2_argon1d/README.md
 TUBE_NAMES = {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"}
 
 
@@ -243,6 +371,13 @@ EXAMPLE_MESHES = [
     ("blast2d", blast2d),
     ("step2d", step2d),
     ("tet_blast3d", tet_blast3d),
+    ("h2_argon1d", lambda: _tube_mesh(H2_ARGON_CELLS, lx=H2_ARGON_LENGTH)),
+    ("riemann2d", riemann2d),
+    ("flatplate2d", flatplate2d),
+    ("shock_block2d", shock_block2d),
+    ("mixed_blast3d", mixed_blast3d),
+    ("jet2d", jet2d),
+    ("onestep_mechanism1d", lambda: _tube_mesh(400)),
 ]
 
 

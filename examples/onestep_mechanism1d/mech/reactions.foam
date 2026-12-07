@@ -1,0 +1,13 @@
+reactions
+{
+    one-step-H2-oxidation
+    {
+        type            irreversibleArrhenius;
+        reaction        "2H2 + O2 = 2H2O";
+        A               1.05e+11;
+        beta            0;
+        Ta              12000;
+    }
+}
+Tlow            200;
+Thigh           6000;

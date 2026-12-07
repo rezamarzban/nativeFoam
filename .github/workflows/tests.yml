@@ -35,6 +35,13 @@ jobs:
           - {example: blast2d, experimental: true}
           - {example: step2d, experimental: true}
           - {example: tet_blast3d, experimental: true}
+          - {example: h2_argon1d, experimental: true}
+          - {example: riemann2d, experimental: true}
+          - {example: flatplate2d, experimental: true}
+          - {example: shock_block2d, experimental: true}
+          - {example: mixed_blast3d, experimental: true}
+          - {example: jet2d, experimental: true}
+          - {example: onestep_mechanism1d, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)
