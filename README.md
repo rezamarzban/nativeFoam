@@ -72,10 +72,13 @@ nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map,
 See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
-Five ready-to-run, documented examples in [`examples/`](examples/README.md): `tube1d` (1-D, with the full description of
-the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)), `shocktube_air` (non-reacting
-Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm, sudden expansion)
-and `blast3d` (3-D octant, sphere region, symmetry planes).
+Thirteen ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
+`tube1d` (1-D, with the full description of the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)),
+`shocktube_air` (non-reacting Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm,
+sudden expansion), `blast3d` (3-D octant, sphere region, symmetry planes), `shocktube_heliumargon` (two gases, exact
+reference script), `ignition_tube1d` (autoignition in a closed box), `nh3_tube1d` (full 33-species mechanism),
+`stratified1d` (lean / stoichiometric / rich layers), `cylinder_driver3d` (`cylinder` region in 3-D), `blast2d` (circular
+2-D blast), `step2d` (Mach 2 over a step: `inlet` and `pressureOutlet`) and `tet_blast3d` (tetrahedral mesh).
 
 ## Run with the ghcr.io image
 ```
@@ -85,5 +88,6 @@ cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 (build of the image: [rezamarzban/detonationFoam-arm64](https://github.com/rezamarzban/detonationFoam-arm64))
 
 ## Tests
-`python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the example and
-runs it for a few steps inside the OpenFOAM-8 + detonationFoam image. See `KNOWN_ISSUES.md` and `NOTICE.md`.
+`python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and
+runs them for a few steps inside the OpenFOAM-8 + detonationFoam image (`tube1d` and `shocktube_air` must pass; the
+eight newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.

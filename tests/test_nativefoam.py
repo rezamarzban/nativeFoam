@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 from nativefoam import NativeFoamError, mechanism as M, params, cli   # noqa: E402
 import make_example_mesh   # noqa: E402
+import short_run   # noqa: E402
 import meshgen   # noqa: E402
 
 H2_SPECIES = ["N2", "H", "H2", "O", "OH", "H2O", "HO2", "H2O2", "O2"]
@@ -343,6 +344,14 @@ class ShippedExamples(unittest.TestCase):
         "channel2d": (16000, {"inlet", "outlet", "walls", "frontAndBack"}, 640, 9),
         "diffraction2d": (8800, {"inlet", "outlet", "walls", "frontAndBack"}, 120, 9),
         "blast3d": (8000, {"xmin", "ymin", "zmin", "outlet"}, None, 9),
+        "shocktube_heliumargon": (500, {"inlet", "outlet", "walls", "frontAndBack"}, 250, 7),
+        "ignition_tube1d": (20, {"inlet", "outlet", "walls", "frontAndBack"}, None, 9),
+        "nh3_tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 33),
+        "stratified1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
+        "cylinder_driver3d": (4000, {"inlet", "outlet", "walls"}, 192, 9),
+        "blast2d": (2500, {"xmin", "ymin", "outlet", "frontAndBack"}, 52, 9),
+        "step2d": (4032, {"inlet", "outlet", "walls", "frontAndBack"}, None, 5),
+        "tet_blast3d": (10368, {"xmin", "ymin", "zmin", "outlet"}, 72, 9),
     }
 
     def test_all(self):
@@ -361,7 +370,7 @@ class ShippedExamples(unittest.TestCase):
                     o = read(os.path.join(out, "constant/polyMesh/owner"))
                     self.assertIn("nCells:%d" % cells, o)
                     spec = read(os.path.join(out, "constant/foam/species.foam"))
-                    self.assertIn("species\n%d\n" % nspecies, spec)
+                    self.assertEqual(int(re.search(r"species\s+(\d+)", spec).group(1)), nspecies)
                     for f in ("0/p", "0/T", "0/U", "system/controlDict", "constant/thermophysicalProperties"):
                         self.assertTrue(os.path.isfile(os.path.join(out, f)))
                     if region_cells is not None:
@@ -373,19 +382,159 @@ class ShippedExamples(unittest.TestCase):
                     shutil.rmtree(d)
 
     def test_example_meshes_match_generator(self):
-        # examples/*/mesh.msh must be what tools/make_example_mesh.py writes
+        # examples/*/mesh.msh must be what tools/make_example_mesh.py writes (registry EXAMPLE_MESHES)
         d = tempfile.mkdtemp()
         try:
-            for name, mesh in (("tube1d", make_example_mesh.tube(400)),
-                               ("channel2d", make_example_mesh.channel2d()),
-                               ("blast3d", make_example_mesh.blast3d())):
-                names = mesh[2] if len(mesh) == 3 else {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls",
-                                                      (2, 4): "frontAndBack", (3, 9): "domain"}
-                path = os.path.join(d, name + ".msh")
-                meshgen.write_v2(path, mesh[0], mesh[1], names)
-                self.assertEqual(read(path), read(os.path.join(ROOT, "examples", name, "mesh.msh")), name)
+            for name, build in make_example_mesh.EXAMPLE_MESHES:
+                with self.subTest(example=name):
+                    nodes, els, names = build()
+                    path = os.path.join(d, name + ".msh")
+                    meshgen.write_v2(path, nodes, els, names)
+                    self.assertEqual(read(path), read(os.path.join(ROOT, "examples", name, "mesh.msh")), name)
         finally:
             shutil.rmtree(d)
+
+    def test_every_example_is_registered_and_documented(self):
+        folders = sorted(n for n in os.listdir(os.path.join(ROOT, "examples"))
+                         if os.path.isfile(os.path.join(ROOT, "examples", n, "case.py")))
+        self.assertEqual(folders, sorted(self.EXPECT))
+        self.assertEqual(folders, sorted(n for n, _ in make_example_mesh.EXAMPLE_MESHES))
+        index = read(os.path.join(ROOT, "examples", "README.md"))
+        for n in folders:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "examples", n, "README.md")), n)
+            self.assertIn("[%s](%s/)" % (n, n), index, n)
+
+
+class NewExampleDetails(unittest.TestCase):
+    """Features the newer examples exist to show."""
+
+    @staticmethod
+    def generate(name):
+        d = tempfile.mkdtemp()
+        src = os.path.join(ROOT, "examples", name)
+        for f in ("case.py", "mesh.msh"):
+            shutil.copy(os.path.join(src, f), d)
+        assert cli.run([d]) == 0
+        return d, os.path.join(d, "foam")
+
+    def test_tet_mesh_is_closed_and_all_tets(self):
+        d, out = self.generate("tet_blast3d")
+        try:
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertNotIn("defaultFaces", b)          # every boundary triangle is tagged
+            for patch, faces in (("xmin", 288), ("ymin", 288), ("zmin", 288), ("outlet", 864)):
+                self.assertRegex(b, r"%s\s*\{[^}]*nFaces\s+%d;" % (patch, faces))
+            o = read(os.path.join(out, "constant/polyMesh/owner"))
+            self.assertIn("nCells:10368", o)
+            self.assertIn("nInternalFaces:19872", o)     # 4 * 10368 = 2 * 19872 + 1728 boundary faces
+        finally:
+            shutil.rmtree(d)
+
+    def test_stratified_layers(self):
+        d, out = self.generate("stratified1d")
+        try:
+            def values(name):
+                t = read(os.path.join(out, "0", name))
+                m = re.search(r"internalField\s+nonuniform\s+List<scalar>\s*(\d+)\s*\(([^)]*)\)", t, re.S)
+                return [float(v) for v in m.group(2).split()]
+            h2 = values("H2")
+            self.assertEqual(len(h2), 400)
+            stoich, lean, rich = h2[100], h2[200], h2[350]
+            self.assertAlmostEqual(h2[0], stoich, places=9)            # driver keeps the background mixture
+            self.assertLess(lean, stoich)
+            self.assertLess(stoich, rich)
+            self.assertAlmostEqual(stoich, 0.02852, places=4)
+            self.assertAlmostEqual(lean, 0.01447, places=4)
+            self.assertAlmostEqual(rich, 0.04218, places=4)
+            for i in (0, 200, 350):                                   # mass fractions of a cell sum to 1
+                self.assertAlmostEqual(sum(values(n)[i] for n in ("H2", "N2", "O2")), 1.0, places=9)
+        finally:
+            shutil.rmtree(d)
+
+    def test_step2d_inflow_and_pressure_outlet(self):
+        d, out = self.generate("step2d")
+        try:
+            u = read(os.path.join(out, "0/U"))
+            self.assertIn("internalField   uniform (695 0 0);", u)
+            self.assertRegex(u, r"inlet\s*\{\s*type fixedValue;\s*value uniform \(695 0 0\);")
+            self.assertRegex(u, r"outlet\s*\{\s*type zeroGradient;")
+            p = read(os.path.join(out, "0/p"))
+            self.assertRegex(p, r"outlet\s*\{\s*type fixedValue;\s*value uniform 101325;")
+            t = read(os.path.join(out, "0/T"))
+            self.assertRegex(t, r"outlet\s*\{\s*type zeroGradient;")
+        finally:
+            shutil.rmtree(d)
+
+    def test_cylinder_regions(self):
+        # the disc of blast2d (axis along z) and the core of cylinder_driver3d (axis along x) select the documented cells
+        for name, cells in (("blast2d", 52), ("cylinder_driver3d", 192)):
+            d, out = self.generate(name)
+            try:
+                p = read(os.path.join(out, "0/p"))
+                hi = max(float(v) for v in p.split("\n") if v.replace(".", "").replace("e+", "").isdigit())
+                self.assertEqual(sum(1 for v in p.split("\n") if v == "%.12g" % hi), cells, name)
+            finally:
+                shutil.rmtree(d)
+
+    def test_ignition_case_is_uniform(self):
+        d, out = self.generate("ignition_tube1d")
+        try:
+            for f in ("p", "T"):
+                self.assertIn("internalField   uniform", read(os.path.join(out, "0", f)))
+            self.assertIn("internalField   uniform 1200;", read(os.path.join(out, "0/T")))
+        finally:
+            shutil.rmtree(d)
+
+    def test_nh3_uses_the_complete_mechanism(self):
+        d, out = self.generate("nh3_tube1d")
+        try:
+            for f in ("species", "reactions", "thermo"):
+                self.assertEqual(read(os.path.join(out, "constant/foam", f + ".foam")),
+                                 read(os.path.join(ROOT, "nativefoam/data/mechanisms/NH3-33", f + ".foam")))
+        finally:
+            shutil.rmtree(d)
+
+
+class HeliumArgonReference(unittest.TestCase):
+    """examples/shocktube_heliumargon/exact.py: the numbers printed in that README."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        path = os.path.join(ROOT, "examples", "shocktube_heliumargon", "exact.py")
+        spec = importlib.util.spec_from_file_location("he_ar_exact", path)
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def test_waves_at_4e_4(self):
+        s = self.mod.solve(4e-4)
+        self.assertAlmostEqual(s["ps"] / 1e3, 511.0, delta=0.5)
+        self.assertAlmostEqual(s["us"], 384.2, delta=0.1)
+        self.assertAlmostEqual(s["s_shock"], 668.0, delta=0.2)
+        self.assertAlmostEqual(s["head"], 0.092, delta=0.001)
+        self.assertAlmostEqual(s["tail"], 0.297, delta=0.001)
+        self.assertAlmostEqual(s["contact"], 0.654, delta=0.001)
+        self.assertAlmostEqual(s["shock"], 0.767, delta=0.001)
+
+    def test_profile_is_continuous_in_the_fan_and_jumps_at_the_waves(self):
+        s = self.mod.solve(4e-4)
+        p_head = self.mod.at(s, s["head"] + 1e-6)[0]
+        p_tail = self.mod.at(s, s["tail"] - 1e-6)[0]
+        self.assertAlmostEqual(p_head, 1e6, delta=1e4)             # fan starts at the driver pressure
+        self.assertAlmostEqual(p_tail, s["ps"], delta=2e3)         # and ends at p*
+        self.assertEqual(self.mod.at(s, s["contact"] - 1e-6)[0], self.mod.at(s, s["contact"] + 1e-6)[0])   # p* across the contact
+        self.assertGreater(self.mod.at(s, s["contact"] + 1e-6)[1], 2.0 * self.mod.at(s, s["contact"] - 1e-6)[1])   # T jumps
+
+
+class ShortRunTool(unittest.TestCase):
+    def test_end_time_becomes_two_write_intervals(self):
+        import short_run
+        out = short_run.shorten("write_every = 3e-5\nend_time = 6e-4\nn_procs = 4\n")
+        self.assertIn("end_time = 6e-05", out)
+        self.assertIn("write_every = 3e-5", out)
+        self.assertIn("n_procs = 4", out)
+        with self.assertRaises(SystemExit):
+            short_run.shorten("end_time = 1\n")
 
 
 if __name__ == "__main__":

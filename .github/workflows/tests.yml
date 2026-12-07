@@ -16,20 +16,37 @@ jobs:
       - run: python -m unittest discover -s tests -v
 
   openfoam-smoke:
-    # generates the example case and runs it for a few steps in the OpenFOAM-8 + detonationFoam image
+    # generates the example case and runs it for a few steps in the OpenFOAM-8 + detonationFoam image.
+    # tube1d and shocktube_air are the required checks; the newer examples are experimental (never run in
+    # OpenFOAM before): they run a shortened case (end_time = 2 * write_every) and do not fail the workflow.
     needs: unit
     runs-on: ubuntu-24.04-arm
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
         example: [tube1d, shocktube_air]
+        include:
+          - {example: shocktube_heliumargon, experimental: true}
+          - {example: ignition_tube1d, experimental: true}
+          - {example: nh3_tube1d, experimental: true}
+          - {example: stratified1d, experimental: true}
+          - {example: cylinder_driver3d, experimental: true}
+          - {example: blast2d, experimental: true}
+          - {example: step2d, experimental: true}
+          - {example: tet_blast3d, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)
         run: |
-          if [ "${{ matrix.example }}" = tube1d ]; then
-            sed -i 's/^end_time.*/end_time = 2e-7/; s/^write_every.*/write_every = 1e-7/' examples/tube1d/case.py
-          fi
+          case "${{ matrix.example }}" in
+            tube1d)
+              sed -i 's/^end_time.*/end_time = 2e-7/; s/^write_every.*/write_every = 1e-7/' examples/tube1d/case.py ;;
+            shocktube_air)
+              ;;                                  # full run, about 1e3 steps
+            *)
+              python3 tools/short_run.py examples/${{ matrix.example }}/case.py ;;
+          esac
           python3 bin/nativefoam examples/${{ matrix.example }}
       - name: checkMesh and a few solver steps
         run: |

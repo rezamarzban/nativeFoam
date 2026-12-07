@@ -1,4 +1,4 @@
-# Known issues and limits (v0.1)
+# Known issues and limits
 
 1. **Not yet run end to end by the author.** The unit tests compare the generated dictionaries with the shipped
    detonationFoam tutorial and check the mesh; the container smoke test in `tests.yml` (checkMesh + a few solver
@@ -22,14 +22,25 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d`, `shocktube_air`). `chemistry = "off"` (used by `shocktube_air`)
-   drops the DLB libraries from `controlDict`; that combination is untested. The file listing in
-   `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run.
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the eight newest examples as
+   short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
+   `shocktube_heliumargon` and `step2d`) drops the DLB libraries from `controlDict`; that combination is untested. The
+   file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers
+   in the READMEs come from `nativefoam calc` or from the exact solutions named there, not from solver output.
 10. The meshes in `examples/` are written by `tools/make_example_mesh.py`, not by Gmsh; a test checks that the
-    committed files equal the generator's output.
+    committed files equal the generator's output. The tetrahedral mesh of `tet_blast3d` is a Kuhn split of a hex lattice,
+    so its cells are poorer than a real Gmsh tet mesh (higher non-orthogonality).
 11. **Tools (`calc`, `post`, `gif`) limits.** The calculators support the reaction types of the shipped mechanism
     (Arrhenius, third-body, Lindemann/Troe; other OpenFOAM types give an error). Equilibrium needs T >= 400 K.
     ZND uses a first/second-order linearly implicit scheme; very stiff mechanisms (full 33 species) are slower. Results were
     checked for internal consistency and against literature ranges for H2-air, not against Cantera/CEA.
     `post`/`gif` read ASCII results of serial (or reconstructed) runs only; the GIF rasteriser is pure Python (slow above ~1e5
     cells) and slices are axis-aligned. The front detector is a threshold on `p`, see docs/TOOLS.md.
+12. **Sub-mechanisms need a reaction.** `species=[...]` is rejected when no reaction of the mechanism involves only the
+    chosen species (e.g. `["AR", "HE"]`). `shocktube_heliumargon` therefore keeps the five air species as inactive
+    bystanders.
+13. **`calc budget` ignores inflow velocity.** Its signal speed is the sound speed, the region states and the CJ speed;
+    an `inlet` velocity (see `step2d`) or an initial `velocity` is not added, so the estimated dt is too large and the
+    step count too small for such cases (`step2d`: estimate 830 steps, with |U| + c about 2.5e3).
+14. `tools/shocktube_check.py` assumes one gas (one gas constant) on both sides; for two gases use
+    `examples/shocktube_heliumargon/exact.py`.

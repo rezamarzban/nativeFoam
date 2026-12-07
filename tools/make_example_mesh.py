@@ -141,6 +141,111 @@ def blast3d(n=20, size=0.05):
     return structured3d(n, n, n, d, d, d, lambda s: {"x-": "xmin", "y-": "ymin", "z-": "zmin"}.get(s, "outlet"))
 
 
+def step2d(nx=120, ny=40, lx=0.3, ly=0.1, step_x=0.06, step_h=0.02):
+    """Forward-facing step (metres): channel lx x ly, step of height step_h from x = step_x to the outlet.
+    Patches: inlet (x=0), outlet (x=lx), walls (top, bottom, step faces)."""
+    def keep(x, y):
+        return not (x > step_x and y < step_h)
+
+    def classify(x, y, side):
+        if side == "x-" and x < 1e-9:
+            return "inlet"
+        if side == "x+" and x > lx - 1e-9:
+            return "outlet"
+        return "walls"
+    return structured2d(nx, ny, 0.0, 0.0, lx / nx, ly / ny, keep, classify)
+
+
+def blast2d(n=50, size=0.05):
+    """Quadrant (0..size)^2 for a circular blast: symmetry lines xmin/ymin, open sides outlet."""
+    d = size / n
+
+    def classify(x, y, side):
+        return {"x-": "xmin", "y-": "ymin"}.get(side, "outlet")
+    return structured2d(n, n, 0.0, 0.0, d, d, lambda x, y: True, classify)
+
+
+def cylinder_tube3d(nx=40, ny=10, nz=10, d=0.002):
+    """3-D hex tube nx*d long with a ny*d x nz*d cross-section (axis along x at y = z = ny*d/2).
+    Patches: inlet (x=0), outlet (x=nx*d), walls (the four side faces)."""
+    def classify(side):
+        return {"x-": "inlet", "x+": "outlet"}.get(side, "walls")
+    return structured3d(nx, ny, nz, d, d, d, classify)
+
+
+def tet_blast3d(n=12, size=0.05):
+    """Unstructured-type tetrahedral mesh of the octant (0..size)^3: every hex of an n^3 lattice is split into
+    six tets (Kuhn split, conforming).  Boundary triangles are tagged by position: symmetry planes
+    xmin/ymin/zmin, the other three faces 'outlet'."""
+    d = size / n
+
+    def nid(i, j, k):
+        return 1 + i + (n + 1) * (j + (n + 1) * k)
+    nodes = dict((nid(i, j, k), (i * d, j * d, k * d))
+                 for k in range(n + 1) for j in range(n + 1) for i in range(n + 1))
+    split = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
+    tets = []
+    for k in range(n):
+        for j in range(n):
+            for i in range(n):
+                h = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+                     nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+                for t in split:
+                    tets.append([h[a] for a in t])
+    count, face = {}, {}
+    for t in tets:
+        for f in ((t[0], t[1], t[2]), (t[0], t[1], t[3]), (t[0], t[2], t[3]), (t[1], t[2], t[3])):
+            key = tuple(sorted(f))
+            count[key] = count.get(key, 0) + 1
+            face[key] = f
+    names, tags, els = {}, {}, []
+
+    def tag(name):
+        if name not in tags:
+            tags[name] = len(tags) + 1
+            names[(2, tags[name])] = name
+        return tags[name]
+    for t in tets:
+        els.append((3, 4, 9, t))
+    for key in sorted(count):
+        if count[key] != 1:
+            continue
+        xyz = [nodes[v] for v in key]
+        patch = "outlet"
+        for axis, name in ((0, "xmin"), (1, "ymin"), (2, "zmin")):
+            if all(abs(c[axis]) < 1e-12 for c in xyz):
+                patch = name
+        els.append((2, 2, tag(patch), list(face[key])))
+    names[(3, 9)] = "domain"
+    return nodes, els, names
+
+
+TUBE_NAMES = {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"}
+
+
+def _tube_mesh(nx, **kw):
+    nodes, els = tube(nx, **kw)
+    return nodes, els, dict(TUBE_NAMES)
+
+
+# example name -> function that builds its mesh as (nodes, elements, physical names)
+EXAMPLE_MESHES = [
+    ("tube1d", lambda: _tube_mesh(400)),
+    ("shocktube_air", lambda: _tube_mesh(500, lx=1.0, ly=0.02, lz=0.02)),
+    ("channel2d", channel2d),
+    ("diffraction2d", diffraction2d),
+    ("blast3d", blast3d),
+    ("shocktube_heliumargon", lambda: _tube_mesh(500, lx=1.0, ly=0.02, lz=0.02)),
+    ("ignition_tube1d", lambda: _tube_mesh(20, lx=0.01, ly=0.005, lz=0.005)),
+    ("nh3_tube1d", lambda: _tube_mesh(400)),
+    ("stratified1d", lambda: _tube_mesh(400)),
+    ("cylinder_driver3d", cylinder_tube3d),
+    ("blast2d", blast2d),
+    ("step2d", step2d),
+    ("tet_blast3d", tet_blast3d),
+]
+
+
 def write(path, mesh, names=None):
     nodes, els = mesh[0], mesh[1]
     names = names or mesh[2]
@@ -149,12 +254,5 @@ def write(path, mesh, names=None):
 
 
 if __name__ == "__main__":
-    nodes, els = tube(400)
-    write(os.path.join(EX, "tube1d", "mesh.msh"), (nodes, els),
-          {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"})
-    nodes, els = tube(500, lx=1.0, ly=0.02, lz=0.02)
-    write(os.path.join(EX, "shocktube_air", "mesh.msh"), (nodes, els),
-          {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"})
-    write(os.path.join(EX, "channel2d", "mesh.msh"), channel2d())
-    write(os.path.join(EX, "diffraction2d", "mesh.msh"), diffraction2d())
-    write(os.path.join(EX, "blast3d", "mesh.msh"), blast3d())
+    for name, build in EXAMPLE_MESHES:
+        write(os.path.join(EX, name, "mesh.msh"), build())
