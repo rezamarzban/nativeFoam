@@ -475,3 +475,60 @@ class GifAnimation(SyntheticCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiPostprocess(unittest.TestCase):
+    """tools/ci_postprocess.py, the post-processing step of the GitHub workflow."""
+
+    def run_on(self, example):
+        import subprocess
+        d = tempfile.mkdtemp()
+        try:
+            quiet(synth.make, os.path.join(EXAMPLES, example), os.path.join(d, "foam"),
+                  times=(0.0, 5e-6, 1e-5), x0=0.01, speed=1900.0)
+            shutil.copy(os.path.join(EXAMPLES, example, "case.py"), d)
+            summary = os.path.join(d, "gh_summary.md")
+            env = dict(os.environ, GITHUB_STEP_SUMMARY=summary)
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ci_postprocess.py"), d],
+                               capture_output=True, text=True, env=env)
+            post_dir = os.path.join(d, "foam", "post")
+            files = sorted(os.listdir(post_dir)) if os.path.isdir(post_dir) else []
+            md = open(os.path.join(post_dir, "SUMMARY.md")).read() if "SUMMARY.md" in files else ""
+            gh = open(summary).read() if os.path.isfile(summary) else ""
+            return r, files, md, gh
+        finally:
+            shutil.rmtree(d)
+
+    def test_one_dimensional_reacting_case(self):
+        r, files, md, gh = self.run_on("tube1d")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for f in ("post_info.txt", "history.csv", "p.gif", "T.gif", "rho.gif", "Umag.gif", "front.csv", "profile.csv",
+                  "integrals.csv", "SUMMARY.md"):
+            self.assertIn(f, files)
+        self.assertIn("reacting: front compared with D_CJ", md)
+        self.assertEqual(md.strip(), gh.strip())               # the same text goes to $GITHUB_STEP_SUMMARY
+        self.assertNotIn("FAILED", md)
+
+    def test_two_dimensional_non_reacting_case(self):
+        r, files, md, gh = self.run_on("ramp2d")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("non-reacting", md)
+        for f in ("p.gif", "Mach.gif", "magGradrho.gif", "cells_last.csv"):
+            self.assertIn(f, files)
+
+    def test_core_failure_gives_exit_code_1(self):
+        import subprocess
+        d = tempfile.mkdtemp()
+        try:
+            shutil.copytree(os.path.join(EXAMPLES, "tube1d"), os.path.join(d, "c"))
+            quiet(synth.make, os.path.join(EXAMPLES, "tube1d"), os.path.join(d, "c", "foam"), times=(0.0, 5e-6, 1e-5))
+            for t in os.listdir(os.path.join(d, "c", "foam")):          # no results: remove the time directories
+                if t[0].isdigit():
+                    shutil.rmtree(os.path.join(d, "c", "foam", t))
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ci_postprocess.py"), os.path.join(d, "c")],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("FAILED", open(os.path.join(d, "c", "foam", "post", "SUMMARY.md")).read())
+        finally:
+            shutil.rmtree(d)
+

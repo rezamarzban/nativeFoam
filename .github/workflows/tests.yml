@@ -70,15 +70,15 @@ jobs:
               checkMesh | tee log.checkMesh
               timeout 1500 detonationFoam_V2.0 | tee log.solver
               grep -q "^End" log.solver'
-      - name: Post-process the run (front, history, GIF)
-        run: |
-          python3 bin/nativefoam post info examples/${{ matrix.example }}/foam
-          python3 bin/nativefoam post history examples/${{ matrix.example }}/foam
-          python3 bin/nativefoam gif examples/${{ matrix.example }}/foam p -o examples/${{ matrix.example }}/foam/p.gif
+      - name: Post-process the run (tables, CSV, front, profile, GIFs)
+        # tools/ci_postprocess.py: post info / history / GIF of p must work (core); integrals, cell CSV, front,
+        # centre-line profile and GIFs of T, rho, Umag, Mach, |grad rho| are best effort. Results are in
+        # examples/<name>/foam/post/ (artifact) and in SUMMARY.md (also shown on the run page).
+        run: python3 tools/ci_postprocess.py examples/${{ matrix.example }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.example }}-logs
+          name: ${{ matrix.example }}-results
           path: |
             examples/${{ matrix.example }}/foam/log.*
-            examples/${{ matrix.example }}/foam/p.gif
+            examples/${{ matrix.example }}/foam/post/
