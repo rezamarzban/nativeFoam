@@ -33,14 +33,22 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [viscous_shocktube2d](viscous_shocktube2d/) | shock-induced boundary layer: mesh **graded towards the wall**, isothermal no-slip `wall`, symmetry axis | 3 000 | NS_Sutherland | 2e-4 s |
 | [ramp2d](ramp2d/) | Mach 2 over a 15-degree ramp: **sheared quad mesh**, `slip` walls, oblique-shock theory as reference (45.3 deg, p2/p1 = 2.194) | 4 000 | Euler | 6e-4 s |
 | [wedge_shock2d](wedge_shock2d/) | Mach 2.2 shock climbing a 30-degree ramp (shock reflection), same sheared mesh generator | 9 216 | Euler | 2.1e-4 s |
+| [tadmor_sod1d](tadmor_sod1d/) | `shocktube_air` with the **`Tadmor`** flux (the only flux scheme no example had used); compare with `tools/shocktube_check.py` | 500 | Euler | 6e-4 s |
+| [standard_chem_tube1d](standard_chem_tube1d/) | `tube1d` with **`chemistry = "standard"`** (no load-balanced chemistry libraries) | 400 | NS_Sutherland | 3e-5 s |
+| [msh41_tube1d](msh41_tube1d/) | the mesh is **Gmsh MSH 4.1** ASCII (all others are 2.2); same polyMesh as the 2.2 file | 200 | Euler | 1.5e-5 s |
+| [nh3_air_phi1d](nh3_air_phi1d/) | `phi` with a **fuel blend** (70 % NH3 + 30 % H2) in air, 17-species ammonia sub-mechanism, 24 cells per induction length | 400 | NS_Sutherland | 3e-5 s |
+| [baffles2d](baffles2d/) | reacting channel with **baffles** (cells cut out of the mesh), half-channel, `symTop` symmetry by name | 3 880 | Euler | 5e-5 s |
+| [cube_shock3d](cube_shock3d/) | Mach 2 shock on a **cube**: 3-D hex mesh with cells removed, quarter domain, `symY` / `symZ` by name, post-shock `inlet` | 4 672 | Euler | 1.2e-4 s |
+| [colliding_blasts3d](colliding_blasts3d/) | **two** `sphere` regions of different strength in a closed box (`slip` walls + 2 symmetry planes) | 4 000 | Euler | 2e-5 s |
+| [timestep_control1d](timestep_control1d/) | `initial_dt`, `max_dt`, `max_co`, `max_acoustic_co` written out (`tube1d` otherwise) | 400 | NS_Sutherland | 3e-5 s |
 
 Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air`,
-`step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `viscous_shocktube2d`, `ramp2d` and `wedge_shock2d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
+`step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
 species, 7 in all), `jet2d` and `shock_bubble2d` (He and the five air species, 6), `h2_argon1d` and `reflected_shock1d` (the H2/O2 subset with AR instead of N2), `onestep_mechanism1d`
-(7 species and one reaction from its own `mech/` files) and `nh3_tube1d` (all 33).
+(7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry) and `nh3_tube1d` (all 33).
 These are **demonstration** cases at deliberately small sizes; they show how to set a case up, not converged physics.
 None of them has been run end to end in OpenFOAM by the author (see `KNOWN_ISSUES.md`). The CI job runs `tube1d` and
-`shocktube_air` as required checks and the twenty newest examples (from `shocktube_heliumargon` on) as short,
+`shocktube_air` as required checks and the twenty-eight newest examples (from `shocktube_heliumargon` on) as short,
 non-blocking (experimental) smoke runs.
 
 ### Where to find a feature
@@ -51,10 +59,10 @@ non-blocking (experimental) smoke runs.
 | `cylinder` region | `cylinder_driver3d` (axis along x), `blast2d` (axis along z: a disc) |
 | region `composition` (other gases or mixtures in the same domain) | `stratified1d`, `shocktube_heliumargon`, `shock_bubble2d` (helium disc) |
 | boundary `inlet` with `U`, boundary `pressureOutlet` | `step2d`, `jet2d`, `flatplate2d`, `shock_block2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `reflected_shock1d` (`inlet` only, with `outlet` or `pressureOutlet` where listed in the example) |
-| boundary `symmetry` | `channel2d`, `blast3d`, `blast2d`, `tet_blast3d` |
+| boundary `symmetry` | `channel2d`, `blast3d`, `blast2d`, `tet_blast3d`, `colliding_blasts3d` |
 | 2-D mesh, automatic `empty` extrusion | `channel2d`, `diffraction2d`, `blast2d`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d` (triangles), `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d` |
 | full 33-species mechanism (no `species` line) | `nh3_tube1d` |
-| `chemistry = "off"` | `shocktube_air`, `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d` |
+| `chemistry = "off"` | `shocktube_air`, `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d`, `cube_shock3d` |
 | tetrahedral mesh / mesh in millimetres (`scale`) | `tet_blast3d` / `diffraction2d` |
 | triangle 2-D mesh (prisms), `thickness` | `shock_block2d` |
 | mixed cell types (hexahedra + pyramids) | `mixed_blast3d` |
@@ -62,13 +70,21 @@ non-blocking (experimental) smoke runs.
 | sheared (non-rectangular) quad mesh | `ramp2d`, `wedge_shock2d` |
 | closed end (`outlet="slip"`) / reflected shock | `reflected_shock1d` |
 | viscous solver with no-slip isothermal `wall` | `flatplate2d`, `viscous_shocktube2d` |
-| patch type taken from its name (`sym...` -> symmetry) | `flatplate2d` (`symLead`), `shock_bubble2d`, `viscous_shocktube2d` (`symAxis`) |
+| patch type taken from its name (`sym...` -> symmetry) | `flatplate2d` (`symLead`), `shock_bubble2d`, `viscous_shocktube2d` (`symAxis`), `baffles2d` (`symTop`), `cube_shock3d` (`symY`, `symZ`) |
 | `inlet` with its own `composition` | `jet2d` |
 | your own `mechanism` files | `onestep_mechanism1d` |
 | explicit `inert` (argon) | `h2_argon1d`, `shocktube_heliumargon` |
 | every `flux_scheme` / `reconstruction` shown | `Kurganov`: `tube1d`, `flatplate2d`; `HLL` + `vanLeer`: `h2_argon1d`; `HLLC`: many (`jet2d`, `riemann2d` with `vanAlbada`, `wedge_shock2d`); `HLLCP` + `vanAlbada`: `shock_block2d`. **Not recommended:** `AUSMPlus` and `AUSMPlusUp` (the solver stopped silently in CI, `KNOWN_ISSUES.md` item 19) |
-| exact or analytical reference values | `shocktube_air`, `shocktube_heliumargon` (`exact.py`), `step2d`, `shock_block2d`, `shock_bubble2d`, `viscous_shocktube2d`, `wedge_shock2d`, `reflected_shock1d` (shock relations), `ramp2d` (oblique-shock theory), `riemann2d` (published states, rescaled) |
-| `calc ignition` / `calc cj` / `calc znd` comparisons | `ignition_tube1d`, `onestep_mechanism1d`, `reflected_shock1d` / `stratified1d`, `h2_argon1d`, `nh3_tube1d` / every reacting case |
+| exact or analytical reference values | `shocktube_air`, `tadmor_sod1d` (`shocktube_check.py`), `shocktube_heliumargon` (`exact.py`), `step2d`, `shock_block2d`, `shock_bubble2d`, `viscous_shocktube2d`, `wedge_shock2d`, `reflected_shock1d` (shock relations), `ramp2d` (oblique-shock theory), `riemann2d` (published states, rescaled) |
+| `calc ignition` / `calc cj` / `calc znd` comparisons | `ignition_tube1d`, `onestep_mechanism1d`, `reflected_shock1d`, `nh3_air_phi1d` / `stratified1d`, `h2_argon1d`, `nh3_tube1d`, `nh3_air_phi1d` / every reacting case |
+| flux scheme `Tadmor` | `tadmor_sod1d` |
+| `chemistry = "standard"` | `standard_chem_tube1d` |
+| Gmsh format MSH 4.1 | `msh41_tube1d` |
+| `phi` with a fuel mixture (non-hydrogen fuel), ammonia sub-mechanism | `nh3_air_phi1d` |
+| obstacles made by cutting cells out of the mesh | `baffles2d`, `cube_shock3d` (3-D), `step2d`, `diffraction2d`, `shock_block2d` |
+| several regions of the same shape | `colliding_blasts3d` (two spheres), `riemann2d` (boxes) |
+| time-step controls (`initial_dt`, `max_dt`, `max_co`, `max_acoustic_co`) | `timestep_control1d` (all four), `shocktube_air` and others (`initial_dt`) |
+| quarter-domain 3-D with two symmetry planes | `cube_shock3d`, `colliding_blasts3d` |
 
 Meshes were written without Gmsh by `tools/make_example_mesh.py` (re-run it to regenerate them; the registry
 `EXAMPLE_MESHES` in that file lists the mesh of every example). For your own
