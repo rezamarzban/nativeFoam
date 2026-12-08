@@ -478,4 +478,7 @@ def generate(p, pm, outdir, force=False):
             "   <-- EMPTY, no cell centre inside" if st.cells_in[i] == 0 else ""))
     rep.append("solver    : detonationFoam_V2.0  solverType=%s  fluxScheme=%s  chemistry=%s"
                % (p.solver_type, p.flux_scheme, p.chemistry))
+    if p.flux_scheme in ("AUSMPlus", "AUSMPlusUp"):
+        rep.append("warning   : fluxScheme %s: detonationFoam_V2.0 stopped silently right after 'Selecting fluxScheme' in the "
+                   "jet2d and riemann2d runs; HLLC is the tested choice (KNOWN_ISSUES.md, item 19)" % p.flux_scheme)
     return rep

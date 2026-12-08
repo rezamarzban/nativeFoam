@@ -325,6 +325,48 @@ def jet2d(nx=120, ny=60, d=0.0005, half_width=0.0025):
     return lattice2d(_uniform(nx, nx * d), _uniform(ny, ny * d), lambda x, y: True, classify)
 
 
+def shock_bubble2d(nx=200, ny=40, h=0.001):
+    """Half of a 200 x 80 mm channel (symmetry axis y = 0): 1 mm squares.  Patches: inlet, outlet, symAxis, walls."""
+    def classify(x, y, side):
+        return {"x-": "inlet", "x+": "outlet", "y-": "symAxis", "y+": "walls"}[side]
+    return lattice2d(_uniform(nx, nx * h), _uniform(ny, ny * h), lambda x, y: True, classify)
+
+
+def viscous_shocktube2d(nx=100, ny=30, lx=0.2, dy1=5e-5, ratio=1.12):
+    """Half of a shock tube (symmetry axis y = 0), 2 mm cells along x; y cells GRADED towards the wall at the top:
+    dy1 at the wall, growing by `ratio` towards the axis.  Patches: inlet, outlet, symAxis, tubewall."""
+    sp = [dy1 * ratio ** (ny - 1 - j) for j in range(ny)]
+    ys = [0.0]
+    for d in sp:
+        ys.append(ys[-1] + d)
+
+    def classify(x, y, side):
+        return {"x-": "inlet", "x+": "outlet", "y-": "symAxis", "y+": "tubewall"}[side]
+    return lattice2d(_uniform(nx, lx), ys, lambda x, y: True, classify)
+
+
+def ramp2d(nx, ny, lx, height, x0, angle):
+    """Channel of height `height` whose floor turns upwards by `angle` degrees at x = x0 (a compression ramp).
+    The quad lattice is sheared in y: y' = r(x) + y (height - r(x)) / height with r(x) = max(0, x - x0) tan(angle).
+    Patches: inlet, outlet, floor (x < x0), ramp (x >= x0), top."""
+    import math
+    t = math.tan(math.radians(angle))
+
+    def classify(x, y, side):
+        if side == "x-":
+            return "inlet"
+        if side == "x+":
+            return "outlet"
+        if side == "y+":
+            return "top"
+        return "floor" if x < x0 else "ramp"
+    nodes, els, names = lattice2d(_uniform(nx, lx), _uniform(ny, height), lambda x, y: True, classify)
+    for k, (x, y, z) in list(nodes.items()):
+        r = max(0.0, x - x0) * t
+        nodes[k] = (x, r + y * (height - r) / height, z)
+    return nodes, els, names
+
+
 def mixed_blast3d(n=16, size=0.04, core=0.012):
     """Octant (0..size)^3 of a spherical blast, hexahedral except in the core: every hexahedron whose centre
     is closer than `core` to the origin is replaced by SIX PYRAMIDS (square faces as bases, apex at the
@@ -378,6 +420,11 @@ EXAMPLE_MESHES = [
     ("mixed_blast3d", mixed_blast3d),
     ("jet2d", jet2d),
     ("onestep_mechanism1d", lambda: _tube_mesh(400)),
+    ("reflected_shock1d", lambda: _tube_mesh(1500, lx=0.3)),
+    ("shock_bubble2d", shock_bubble2d),
+    ("viscous_shocktube2d", viscous_shocktube2d),
+    ("ramp2d", lambda: ramp2d(100, 40, 0.2, 0.08, 0.05, 15)),
+    ("wedge_shock2d", lambda: ramp2d(144, 64, 0.18, 0.12, 0.05, 30)),
 ]
 
 

@@ -1,6 +1,6 @@
 # h2_argon1d: argon-diluted H2/O2 detonation tube
 
-The classic laboratory mixture `2 H2 + O2 + 7 Ar` (about 67 % argon) at low pressure. Strong argon dilution gives regular,
+The classic laboratory mixture `2 H2 + O2 + 7 Ar` (70 % argon by mole) at low pressure. Strong argon dilution gives regular,
 stable detonations, and the low pressure makes the reaction zone long enough to be seen on a 0.1 mm mesh. It is the example
 for **a noble-gas diluent** (`inert = "AR"`), for the **`HLL` flux with `vanLeer` reconstruction** and for a 1-D **`shock_stop_x`**.
 

@@ -361,6 +361,11 @@ class ShippedExamples(unittest.TestCase):
         "mixed_blast3d": (4396, {"xmin", "ymin", "zmin", "outlet"}, 105, 9),
         "jet2d": (7200, {"axis", "inlet", "ambient", "nozzlewall", "frontAndBack"}, None, 6),
         "onestep_mechanism1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 7),
+        "reflected_shock1d": (1500, {"inlet", "outlet", "walls", "frontAndBack"}, 50, 9),
+        "shock_bubble2d": (8000, {"inlet", "outlet", "walls", "symAxis", "frontAndBack"}, 1200, 6),
+        "viscous_shocktube2d": (3000, {"inlet", "outlet", "tubewall", "symAxis", "frontAndBack"}, 150, 5),
+        "ramp2d": (4000, {"inlet", "outlet", "top", "floor", "ramp", "frontAndBack"}, None, 5),
+        "wedge_shock2d": (9216, {"inlet", "outlet", "top", "floor", "ramp", "frontAndBack"}, 1536, 5),
     }
 
     @staticmethod
@@ -653,6 +658,92 @@ class MoreExampleDetails(unittest.TestCase):
         self.assertEqual(rc, 0)
         m = re.search(r"induction length \(max dxi/dx\)\s+([0-9.e+-]+) m", buf.getvalue())
         self.assertAlmostEqual(float(m.group(1)), 2.229e-4, delta=0.1e-4)         # full mechanism: 2.08e-4
+
+
+class ThirdBatchDetails(unittest.TestCase):
+    """reflected_shock1d, shock_bubble2d, viscous_shocktube2d, ramp2d, wedge_shock2d and the AUSM warning."""
+
+    generate = staticmethod(NewExampleDetails.generate)
+
+    def test_reflected_shock_has_closed_end_and_post_shock_inlet(self):
+        d, out = self.generate("reflected_shock1d")
+        try:
+            u = read(os.path.join(out, "0/U"))
+            self.assertRegex(u, r"inlet\s*\{\s*type fixedValue;\s*value uniform \(305 0 0\);")
+            self.assertRegex(u, r"outlet\s*\{\s*type slip;")
+            self.assertTrue(os.path.isfile(os.path.join(out, "0/AR")))
+            self.assertFalse(os.path.exists(os.path.join(out, "0/N2")))
+        finally:
+            shutil.rmtree(d)
+
+    def test_bubble_is_a_helium_disc_on_the_axis(self):
+        d, out = self.generate("shock_bubble2d")
+        try:
+            he = MoreExampleDetails.field(out, "HE")
+            self.assertEqual(sum(1 for v in he if v == 1.0), 632)
+            self.assertEqual(sum(1 for v in he if v == 0.0), 8000 - 632)
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"symAxis\s*\{\s*type\s+symmetryPlane;")
+            self.assertRegex(read(os.path.join(out, "0/U")), r"symAxis\s*\{\s*type symmetryPlane;")
+        finally:
+            shutil.rmtree(d)
+
+    def test_viscous_tube_is_graded_towards_the_top_wall(self):
+        d, out = self.generate("viscous_shocktube2d")
+        try:
+            pts = read(os.path.join(out, "constant/polyMesh/points"))
+            ys = sorted(set(round(float(m), 9) for m in re.findall(r"\([-0-9.e+]+ ([-0-9.e+]+) [-0-9.e+]+\)", pts)))
+            self.assertEqual(len(ys), 31)
+            self.assertAlmostEqual(ys[-1] - ys[-2], 5e-5, places=9)            # wall cell at the top
+            self.assertAlmostEqual((ys[1] - ys[0]) / (ys[-1] - ys[-2]), 1.12 ** 29, delta=0.05)
+            self.assertRegex(read(os.path.join(out, "0/T")), r"tubewall\s*\{\s*type fixedValue;\s*value uniform 300;")
+            self.assertRegex(read(os.path.join(out, "0/U")), r"tubewall\s*\{\s*type fixedValue;\s*value uniform \(0 0 0\);")
+        finally:
+            shutil.rmtree(d)
+
+    def test_ramp_mesh_follows_the_floor(self):
+        import math
+        for name, angle, x0, height in (("ramp2d", 15, 0.05, 0.08), ("wedge_shock2d", 30, 0.05, 0.12)):
+            d, out = self.generate(name)
+            try:
+                pts = read(os.path.join(out, "constant/polyMesh/points"))
+                xy = [(float(a), float(b)) for a, b in re.findall(r"\(([-0-9.e+]+) ([-0-9.e+]+) [-0-9.e+]+\)", pts)]
+                self.assertAlmostEqual(max(y for _, y in xy), height, places=9)      # top stays flat
+                floor_end = min(y for x, y in xy if abs(x - max(x for x, _ in xy)) < 1e-12)
+                lx = max(x for x, _ in xy)
+                self.assertAlmostEqual(floor_end, (lx - x0) * math.tan(math.radians(angle)), places=9)
+                self.assertAlmostEqual(min(y for x, y in xy if x <= x0), 0.0, places=12)
+                b = read(os.path.join(out, "constant/polyMesh/boundary"))
+                self.assertIn("ramp", b)
+                self.assertIn("floor", b)
+            finally:
+                shutil.rmtree(d)
+
+    def test_wedge_shock_state_is_the_mach_2_2_post_shock_state(self):
+        d, out = self.generate("wedge_shock2d")
+        try:
+            p = MoreExampleDetails.field(out, "p")
+            self.assertEqual(p.count(555200.0), 1536)
+            self.assertEqual(p.count(101325.0), 9216 - 1536)
+        finally:
+            shutil.rmtree(d)
+
+    def test_ausm_schemes_get_a_warning_and_hllc_does_not(self):
+        for scheme, expect in (("AUSMPlus", True), ("AUSMPlusUp", True), ("HLLC", False)):
+            d = tempfile.mkdtemp()
+            try:
+                ShippedExamples.copy_example("tube1d", d)
+                f = os.path.join(d, "case.py")
+                txt = read(f)
+                txt = re.sub(r"^flux_scheme.*$", "", txt, flags=re.M) + '\nflux_scheme = "%s"\n' % scheme
+                with open(f, "w") as fh:
+                    fh.write(txt)
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(cli.run([d]), 0)
+                self.assertEqual("warning   : fluxScheme %s" % scheme in buf.getvalue(), expect, scheme)
+            finally:
+                shutil.rmtree(d)
 
 
 class HeliumArgonReference(unittest.TestCase):

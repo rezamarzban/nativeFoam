@@ -22,9 +22,9 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the fifteen newest examples as
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the twenty newest examples as
    short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
-   `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d` and `jet2d`) drops the DLB libraries from `controlDict`; that combination is untested. The
+   `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d` and `wedge_shock2d`) drops the DLB libraries from `controlDict`; that combination is untested. The
    file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers
    in the READMEs come from `nativefoam calc` or from the exact solutions named there, not from solver output.
 10. The meshes in `examples/` are written by `tools/make_example_mesh.py`, not by Gmsh; a test checks that the
@@ -65,3 +65,8 @@
     that lies far from every centre in a *collapsed* direction (e.g. y = 0.5 mm in a 1-D tube whose centres are at y = 5 mm)
     makes it slow (seconds for 1000 cells). Give points on the cell centres' line (see the `post` commands in the example
     READMEs).
+19. **`AUSMPlus` and `AUSMPlusUp` stop `detonationFoam_V2.0` silently.** In the CI smoke runs of `jet2d` (AUSMPlus) and `riemann2d`
+    (AUSMPlusUp) the solver log ends right after "Selecting fluxScheme: ..." (no error message, no time loop), while `checkMesh` was
+    fine and the other 18 examples, using `Kurganov`, `HLL`, `HLLC` or `HLLCP`, passed. The cause is not known (the solver source is not
+    part of this repository); an AUSM scheme may need extra entries that nativeFoam does not write. Both examples now use `HLLC`, and
+    nativeFoam prints a `warning` line when an AUSM scheme is selected. `Tadmor` has never been run by any example either.

@@ -16,7 +16,7 @@ composition = dict(O2=0.21, N2=0.79)
 species = ["N2", "O2", "O", "N", "NO"]     # 5-species air subset (no reactions are active: chemistry is off)
 
 solver_type = "Euler"
-flux_scheme = "AUSMPlusUp"
+flux_scheme = "HLLC"
 reconstruction = "vanAlbada"
 chemistry = "off"
 

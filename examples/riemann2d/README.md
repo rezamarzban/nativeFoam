@@ -2,7 +2,10 @@
 
 Four constant states meet at the centre of a square; their interaction produces shocks, slip lines and a mushroom-like
 jet. It is the example for **several `box` regions that set `U` as well as `p` and `T`**, for **four separately named
-open patches** and for the **`AUSMPlusUp` flux with `vanAlbada` reconstruction**.
+open patches** and for `HLLC` with `vanAlbada` reconstruction.
+
+> An earlier version of this example used the `AUSMPlusUp` flux. `detonationFoam_V2.0` stopped right after the log line
+> "Selecting fluxScheme: AUSMPlusUp" (no error message, no time loop; see `KNOWN_ISSUES.md`, item 19), so it now uses `HLLC`.
 
 | | |
 |---|---|

@@ -41,7 +41,7 @@ The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private
 | `species` | keep only these species; reactions involving others are dropped, third-body lists shortened |
 | `inert` | inert species (default: the most abundant of AR, HE, N2 in the mixture) |
 | `solver_type` | `NS_Sutherland` (default) or `Euler` (`NS_mixtureAverage` needs extra transport files: not generated) |
-| `flux_scheme` | `Kurganov` (default), `HLL`, `HLLC`, `HLLCP`, `Tadmor`, `AUSMPlus`, `AUSMPlusUp` |
+| `flux_scheme` | `Kurganov` (default), `HLL`, `HLLC`, `HLLCP`, `Tadmor`, `AUSMPlus`, `AUSMPlusUp` (the two AUSM schemes stopped the solver silently in CI: `KNOWN_ISSUES.md`, item 19; `Tadmor` has no example) |
 | `reconstruction` | `Minmod` (default), `vanLeer`, `vanAlbada`, `linear` |
 | `chemistry` | `DLB` (default, as in the tutorial), `standard`, `off` |
 | `velocity` | initial velocity, default (0 0 0) |
@@ -72,7 +72,7 @@ nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map,
 See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
-Twenty ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
+Twenty-five ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
 `tube1d` (1-D, with the full description of the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)),
 `shocktube_air` (non-reacting Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm,
 sudden expansion), `blast3d` (3-D octant, sphere region, symmetry planes), `shocktube_heliumargon` (two gases, exact
@@ -81,7 +81,8 @@ reference script), `ignition_tube1d` (autoignition in a closed box), `nh3_tube1d
 2-D blast), `step2d` (Mach 2 over a step: `inlet` and `pressureOutlet`), `tet_blast3d` (tetrahedral mesh), `h2_argon1d`
 (argon-diluted detonation tube), `riemann2d` (four-quadrant Riemann problem), `flatplate2d` (viscous boundary layer on a graded mesh),
 `shock_block2d` (triangle mesh -> prisms), `mixed_blast3d` (hexahedra + pyramids), `jet2d` (helium jet with its own inlet gas) and
-`onestep_mechanism1d` (your own mechanism files).
+`onestep_mechanism1d` (your own mechanism files), `reflected_shock1d` (reflected-shock ignition), `shock_bubble2d` (shock on a helium bubble),
+`viscous_shocktube2d` (shock-induced boundary layer), `ramp2d` (oblique shock, sheared mesh) and `wedge_shock2d` (shock reflection on a ramp).
 
 ## Run with the ghcr.io image
 ```
@@ -93,4 +94,4 @@ cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ## Tests
 `python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and
 runs them for a few steps inside the OpenFOAM-8 + detonationFoam image (`tube1d` and `shocktube_air` must pass; the
-fifteen newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.
+twenty newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.

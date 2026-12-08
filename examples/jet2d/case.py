@@ -11,7 +11,7 @@ composition = dict(O2=0.21, N2=0.79)
 species = ["HE", "N2", "O2", "O", "N", "NO"]
 
 solver_type = "Euler"
-flux_scheme = "AUSMPlus"
+flux_scheme = "HLLC"
 chemistry = "off"
 
 # sonic exit: c(He, 300 K) = 1019 m/s;  p = 3 bar static, 3 bar / 1.013 bar = 2.96 (under-expanded)

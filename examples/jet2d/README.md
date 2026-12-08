@@ -2,7 +2,10 @@
 
 An under-expanded jet (barrel shocks, Mach disc) from a slot, planar, half domain with a symmetry axis. It is the example
 for an **`inlet` boundary with its own gas** (`composition=dict(HE=1)` on the inlet, air in the domain), for a **`wall`
-and an `inlet` on the same side of the domain** (two patches), and for the **`AUSMPlus`** flux.
+and an `inlet` on the same side of the domain** (two patches), and for the `HLLC` flux.
+
+> An earlier version of this example used the `AUSMPlus` flux. `detonationFoam_V2.0` stopped right after the log line
+> "Selecting fluxScheme: AUSMPlus" (no error message, no time loop; see `KNOWN_ISSUES.md`, item 19), so it now uses `HLLC`.
 
 | | |
 |---|---|
@@ -10,7 +13,7 @@ and an `inlet` on the same side of the domain** (two patches), and for the **`AU
 | patches | `inlet` (x = 0, y < 2.5 mm: 5 faces); `nozzlewall` (x = 0, y > 2.5 mm: 55 faces, `wall`); `axis` (y = 0, `symmetry`); `ambient` (top and right, 180 faces, `pressureOutlet`, 101325 Pa) |
 | domain gas | air at rest, 101325 Pa, 300 K, species `HE, N2, O2, O, N, NO` (helium only enters through `inlet`) |
 | `inlet` | `U = (1019, 0, 0)`, `p = 3e5`, `T = 300`, `composition = dict(HE=1)` |
-| solver | `Euler`, `AUSMPlus`, `chemistry = "off"` |
+| solver | `Euler`, `HLLC`, `chemistry = "off"` |
 | time | `end_time = 1e-4` (the jet crosses the domain in about 6e-5 s), `write_every = 5e-6`, `initial_dt = 1e-9`, `n_procs = 4` |
 
 ```bash
