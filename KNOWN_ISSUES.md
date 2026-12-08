@@ -22,9 +22,9 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the twenty newest examples as
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the twenty-eight newest examples as
    short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
-   `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d` and `wedge_shock2d`) drops the DLB libraries from `controlDict`; that combination is untested. The
+   `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d`) drops the DLB libraries from `controlDict`; that combination is untested. The
    file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers
    in the READMEs come from `nativefoam calc` or from the exact solutions named there, not from solver output.
 10. The meshes in `examples/` are written by `tools/make_example_mesh.py`, not by Gmsh; a test checks that the
@@ -69,4 +69,13 @@
     (AUSMPlusUp) the solver log ends right after "Selecting fluxScheme: ..." (no error message, no time loop), while `checkMesh` was
     fine and the other 18 examples, using `Kurganov`, `HLL`, `HLLC` or `HLLCP`, passed. The cause is not known (the solver source is not
     part of this repository); an AUSM scheme may need extra entries that nativeFoam does not write. Both examples now use `HLLC`, and
-    nativeFoam prints a `warning` line when an AUSM scheme is selected. `Tadmor` has never been run by any example either.
+    nativeFoam prints a `warning` line when an AUSM scheme is selected. `Tadmor` had not been run by any example until `tadmor_sod1d`; if that run stops the same way, treat it like the AUSM schemes.
+20. **`chemistry = "standard"` is now exercised by `examples/standard_chem_tube1d`** (item 3). The generated case differs from `tube1d` in exactly two files:
+    `chemistryProperties` (no `refmapping`, `loadbalancing`, `loadBalanced`) and `controlDict` (no `libs` entry). The first run decides whether
+    OpenFOAM-8 accepts the written `chemistryType { solver ode; }`; `DLB` stays the tested choice until then.
+21. **MSH 4.1 is verified for the single-entity layout only.** `examples/msh41_tube1d` and the unit test use the 4.1 files written by `tests/meshgen.py`
+    (one entity per physical group); they convert to exactly the same polyMesh as the 2.2 files. A file written by Gmsh itself (one entity per
+    curve / surface / volume of your geometry) is handled by the same reader but is not among the checked files.
+22. **`nh3_air_phi1d` uses a hand-picked 17-species / 95-reaction subset** of the ammonia chemistry (item 4): it is a sub-mechanism, not a validated
+    ammonia mechanism. `calc equilibrium` and `calc cj` converge for it (item 15 is not triggered because radicals are in the list). NH3-air at
+    1 atm and 300 K is hard to detonate in practice, so the CJ/ZND numbers in its README are idealised values.

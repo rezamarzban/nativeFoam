@@ -393,6 +393,94 @@ H2_ARGON_CELLS, H2_ARGON_LENGTH = 1000, 0.1     # see examples/h2_argon1d/README
 TUBE_NAMES = {(2, 1): "inlet", (2, 2): "outlet", (2, 3): "walls", (2, 4): "frontAndBack", (3, 9): "domain"}
 
 
+def baffles2d(nx=200, ny=20, h=0.0005, baffle_x=(0.030, 0.050, 0.070), thickness=0.002, height=0.005):
+    """Half of a 100 x 20 mm channel with baffles (obstacles) on its floor, 0.5 mm cells (mirror it at the top line).
+    The baffles are `thickness` wide and `height` high (50 % blockage of the full channel).
+    Patches: inlet (x=0), outlet (x=nx*h), symTop (y = ny*h, symmetry by its name), walls (floor and baffle faces)."""
+    lx, ly = nx * h, ny * h
+
+    def keep(x, y):
+        return not any(x0 < x < x0 + thickness and y < height for x0 in baffle_x)
+
+    def classify(x, y, side):
+        if side == "x-" and x < 1e-9:
+            return "inlet"
+        if side == "x+" and x > lx - 1e-9:
+            return "outlet"
+        if side == "y+" and y > ly - 1e-9:
+            return "symTop"
+        return "walls"
+    return lattice2d(_uniform(nx, lx), _uniform(ny, ly), keep, classify)
+
+
+def cube_shock3d(nx=48, ny=10, nz=10, h=0.0025, cube=(0.06, 0.08, 0.01)):
+    """Quarter of a 120 x 50 x 50 mm channel (2.5 mm hexahedra) with a cube of side 2*cube[2] centred on the axis:
+    the cube spans x = cube[0]..cube[1], y and z up to cube[2] (its other half is the mirror image).
+    Patches: inlet (x=0), outlet (x=nx*h), symY / symZ (the planes y=0, z=0: symmetry by their names),
+    walls (y = ny*h and z = nz*h), cube (all faces of the removed block)."""
+    cx0, cx1, cr = cube
+
+    def inside(x, y, z):
+        return cx0 < x < cx1 and y < cr and z < cr
+
+    def nid(i, j, k):
+        return 1 + i + (nx + 1) * (j + (ny + 1) * k)
+    cells = [(i, j, k) for k in range(nz) for j in range(ny) for i in range(nx)
+             if not inside((i + .5) * h, (j + .5) * h, (k + .5) * h)]
+    cset = set(cells)
+    used, els, names, tags = set(), [], {}, {}
+
+    def tag(name):
+        if name not in tags:
+            tags[name] = len(tags) + 1
+            names[(2, tags[name])] = name
+        return tags[name]
+
+    def patch(side, c):
+        x, y, z = c
+        if side == "x-" and x < 1e-9:
+            return "inlet"
+        if side == "x+" and x > nx * h - 1e-9:
+            return "outlet"
+        if side == "y-" and y < 1e-9:
+            return "symY"
+        if side == "z-" and z < 1e-9:
+            return "symZ"
+        if side in ("y+", "z+") and (y > ny * h - 1e-9 or z > nz * h - 1e-9):
+            return "walls"
+        return "cube"
+    for i, j, k in cells:
+        n = [nid(i, j, k), nid(i + 1, j, k), nid(i + 1, j + 1, k), nid(i, j + 1, k),
+             nid(i, j, k + 1), nid(i + 1, j, k + 1), nid(i + 1, j + 1, k + 1), nid(i, j + 1, k + 1)]
+        used.update(n)
+        els.append((3, 5, 9, n))
+        faces = (("x-", (i - 1, j, k), (n[0], n[4], n[7], n[3]), (i, j + .5, k + .5)),
+                 ("x+", (i + 1, j, k), (n[1], n[2], n[6], n[5]), (i + 1, j + .5, k + .5)),
+                 ("y-", (i, j - 1, k), (n[0], n[1], n[5], n[4]), (i + .5, j, k + .5)),
+                 ("y+", (i, j + 1, k), (n[3], n[7], n[6], n[2]), (i + .5, j + 1, k + .5)),
+                 ("z-", (i, j, k - 1), (n[0], n[3], n[2], n[1]), (i + .5, j + .5, k)),
+                 ("z+", (i, j, k + 1), (n[4], n[5], n[6], n[7]), (i + .5, j + .5, k + 1)))
+        for side, nb, quad, (u, v, w) in faces:
+            if nb not in cset:
+                els.append((2, 3, tag(patch(side, (u * h, v * h, w * h))), list(quad)))
+    names[(3, 9)] = "domain"
+    nodes = {}
+    for k in range(nz + 1):
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                if nid(i, j, k) in used:
+                    nodes[nid(i, j, k)] = (i * h, j * h, k * h)
+    return nodes, els, names
+
+
+def colliding_blasts3d(nx=40, ny=10, nz=10, d=0.0015):
+    """Box 60 x 15 x 15 mm (1.5 mm hexahedra), quadrant of a 60 x 30 x 30 mm box: symmetry planes ymin and zmin,
+    closed walls xmin, xmax, ymax, zmax (one patch `walls`)."""
+    def classify(side):
+        return {"y-": "ymin", "z-": "zmin"}.get(side, "walls")
+    return structured3d(nx, ny, nz, d, d, d, classify)
+
+
 def _tube_mesh(nx, **kw):
     nodes, els = tube(nx, **kw)
     return nodes, els, dict(TUBE_NAMES)
@@ -425,16 +513,33 @@ EXAMPLE_MESHES = [
     ("viscous_shocktube2d", viscous_shocktube2d),
     ("ramp2d", lambda: ramp2d(100, 40, 0.2, 0.08, 0.05, 15)),
     ("wedge_shock2d", lambda: ramp2d(144, 64, 0.18, 0.12, 0.05, 30)),
+    ("tadmor_sod1d", lambda: _tube_mesh(500, lx=1.0, ly=0.02, lz=0.02)),
+    ("standard_chem_tube1d", lambda: _tube_mesh(400)),
+    ("msh41_tube1d", lambda: _tube_mesh(200, lx=0.05)),
+    ("nh3_air_phi1d", lambda: _tube_mesh(400)),
+    ("baffles2d", baffles2d),
+    ("cube_shock3d", cube_shock3d),
+    ("colliding_blasts3d", colliding_blasts3d),
+    ("timestep_control1d", lambda: _tube_mesh(400)),
 ]
 
+# examples whose mesh file is MSH 4.1 ASCII (all others: MSH 2.2 ASCII)
+MSH41_EXAMPLES = ("msh41_tube1d",)
 
-def write(path, mesh, names=None):
+
+def write_mesh_file(path, mesh, name=None):
+    """Write mesh = (nodes, elements, physical names) as the example `name` needs it (MSH 2.2, or 4.1 for MSH41_EXAMPLES)."""
+    nodes, els, names = mesh
+    (meshgen.write_v41 if name in MSH41_EXAMPLES else meshgen.write_v2)(path, nodes, els, names)
+
+
+def write(path, mesh, names=None, name=None):
     nodes, els = mesh[0], mesh[1]
     names = names or mesh[2]
-    meshgen.write_v2(path, nodes, els, names)
+    write_mesh_file(path, (nodes, els, names), name)
     print("wrote %s  (%d nodes, %d elements)" % (os.path.relpath(path), len(nodes), len(els)))
 
 
 if __name__ == "__main__":
     for name, build in EXAMPLE_MESHES:
-        write(os.path.join(EX, name, "mesh.msh"), build())
+        write(os.path.join(EX, name, "mesh.msh"), build(), name=name)

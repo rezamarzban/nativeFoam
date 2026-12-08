@@ -366,6 +366,14 @@ class ShippedExamples(unittest.TestCase):
         "viscous_shocktube2d": (3000, {"inlet", "outlet", "tubewall", "symAxis", "frontAndBack"}, 150, 5),
         "ramp2d": (4000, {"inlet", "outlet", "top", "floor", "ramp", "frontAndBack"}, None, 5),
         "wedge_shock2d": (9216, {"inlet", "outlet", "top", "floor", "ramp", "frontAndBack"}, 1536, 5),
+        "tadmor_sod1d": (500, {"inlet", "outlet", "walls", "frontAndBack"}, 250, 5),
+        "standard_chem_tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
+        "msh41_tube1d": (200, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
+        "nh3_air_phi1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 17),
+        "baffles2d": (3880, {"inlet", "outlet", "walls", "symTop", "frontAndBack"}, 160, 9),
+        "cube_shock3d": (4672, {"inlet", "outlet", "walls", "symY", "symZ", "cube"}, 1200, 5),
+        "colliding_blasts3d": (4000, {"ymin", "zmin", "walls"}, 40, 9),
+        "timestep_control1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
     }
 
     @staticmethod
@@ -408,9 +416,8 @@ class ShippedExamples(unittest.TestCase):
         try:
             for name, build in make_example_mesh.EXAMPLE_MESHES:
                 with self.subTest(example=name):
-                    nodes, els, names = build()
                     path = os.path.join(d, name + ".msh")
-                    meshgen.write_v2(path, nodes, els, names)
+                    make_example_mesh.write_mesh_file(path, build(), name)
                     self.assertEqual(read(path), read(os.path.join(ROOT, "examples", name, "mesh.msh")), name)
         finally:
             shutil.rmtree(d)
@@ -744,6 +751,156 @@ class ThirdBatchDetails(unittest.TestCase):
                 self.assertEqual("warning   : fluxScheme %s" % scheme in buf.getvalue(), expect, scheme)
             finally:
                 shutil.rmtree(d)
+
+
+class FourthBatchDetails(unittest.TestCase):
+    """Features of tadmor_sod1d, standard_chem_tube1d, msh41_tube1d, nh3_air_phi1d, baffles2d, cube_shock3d,
+    colliding_blasts3d and timestep_control1d."""
+
+    @staticmethod
+    def generate(name, mesh_from=None, case_edit=None):
+        d = tempfile.mkdtemp()
+        src = os.path.join(ROOT, "examples", name)
+        shutil.copy(os.path.join(src, "case.py"), d)
+        shutil.copy(os.path.join(ROOT, "examples", mesh_from or name, "mesh.msh"), d)
+        if case_edit:
+            with open(os.path.join(d, "case.py")) as f:
+                text = f.read()
+            with open(os.path.join(d, "case.py"), "w") as f:
+                f.write(case_edit(text))
+        assert cli.run([d]) == 0
+        return d, os.path.join(d, "foam")
+
+    def same_tree(self, a, b, except_files=()):
+        """All files of the two generated cases are equal, apart from `except_files` (relative paths)."""
+        names = []
+        for root, _dirs, files in os.walk(a):
+            for f in files:
+                names.append(os.path.relpath(os.path.join(root, f), a))
+        self.assertTrue(names)
+        for rel in names:
+            if rel in except_files:
+                continue
+            self.assertEqual(read(os.path.join(a, rel)), read(os.path.join(b, rel)), rel)
+
+    def test_tadmor_differs_from_the_hllc_tube_only_in_the_flux_line(self):
+        d1, o1 = self.generate("shocktube_air")
+        d2, o2 = self.generate("tadmor_sod1d")
+        try:
+            self.same_tree(o1, o2, except_files=("system/fvSchemes",))
+            a, b = read(os.path.join(o1, "system/fvSchemes")), read(os.path.join(o2, "system/fvSchemes"))
+            self.assertIn("fluxScheme      HLLC;", a)
+            self.assertIn("fluxScheme      Tadmor;", b)
+            self.assertEqual(a.replace("HLLC", "Tadmor"), b)
+        finally:
+            shutil.rmtree(d1)
+            shutil.rmtree(d2)
+
+    def test_standard_chemistry_drops_the_dlb_parts(self):
+        d1, o1 = self.generate("tube1d")
+        d2, o2 = self.generate("standard_chem_tube1d")
+        try:
+            self.same_tree(o1, o2, except_files=("constant/chemistryProperties", "system/controlDict"))
+            dlb, std = read(os.path.join(o1, "constant/chemistryProperties")), read(os.path.join(o2, "constant/chemistryProperties"))
+            for word in ("loadbalancing", "loadBalanced", "refmapping"):
+                self.assertIn(word, dlb)
+                self.assertNotIn(word, std)
+            self.assertIn("libchemistryModel_DLB.so", read(os.path.join(o1, "system/controlDict")))
+            self.assertNotIn("libchemistryModel_DLB.so", read(os.path.join(o2, "system/controlDict")))
+            self.assertIn("solver          ode;", std)
+        finally:
+            shutil.rmtree(d1)
+            shutil.rmtree(d2)
+
+    def test_msh41_example_gives_the_same_polymesh_as_msh22(self):
+        text = read(os.path.join(ROOT, "examples", "msh41_tube1d", "mesh.msh"))
+        self.assertEqual(text.split("\n")[1], "4.1 0 8")
+        d1, o1 = self.generate("msh41_tube1d")
+        d22 = tempfile.mkdtemp()
+        try:
+            nodes, els, names = make_example_mesh._tube_mesh(200, lx=0.05)
+            meshgen.write_v2(os.path.join(d22, "mesh.msh"), nodes, els, names)
+            shutil.copy(os.path.join(ROOT, "examples", "msh41_tube1d", "case.py"), d22)
+            self.assertEqual(cli.run([d22]), 0)
+            for f in ("points", "faces", "owner", "neighbour", "boundary"):
+                self.assertEqual(read(os.path.join(o1, "constant/polyMesh", f)),
+                                 read(os.path.join(d22, "foam/constant/polyMesh", f)), f)
+        finally:
+            shutil.rmtree(d1)
+            shutil.rmtree(d22)
+
+    def test_nh3_air_blend_composition_and_submechanism(self):
+        d = os.path.join(ROOT, "examples", "nh3_air_phi1d")
+        p = params.load(d)
+        x = p.mole                                                              # moles per mole of fuel mixture
+        self.assertAlmostEqual(x["NH3"] + x["H2"], 1.0, places=9)
+        tot = sum(x.values())
+        self.assertAlmostEqual(x["NH3"] / tot, 0.1662, places=3)                # mole fractions printed in the README
+        self.assertAlmostEqual(x["H2"] / tot, 0.0712, places=3)
+        self.assertAlmostEqual(x["O2"] / tot, 0.1602, places=3)
+        self.assertAlmostEqual(x["N2"] / tot, 0.6024, places=3)
+        self.assertAlmostEqual(x["NH3"] / x["H2"], 7.0 / 3.0, places=9)          # fuel blend 70 / 30
+        self.assertAlmostEqual(x["N2"] / x["O2"], 3.76, places=9)                # air
+        # oxygen for complete oxidation: 0.75 per NH3 and 0.5 per H2, per mole of fuel mixture 0.675
+        self.assertAlmostEqual(x["O2"] / (x["NH3"] + x["H2"]), 0.675, places=9)
+        self.assertEqual(len(p.mech.species), 17)
+        self.assertEqual(p.mech.n_reactions, 95)
+
+    def test_baffles_are_cut_out_and_the_top_is_symmetry(self):
+        d, out = self.generate("baffles2d")
+        try:
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"symTop\s*\{\s*type\s+symmetryPlane;\s*nFaces\s+200;")
+            self.assertRegex(b, r"walls\s*\{\s*type\s+wall;\s*nFaces\s+260;")       # 188 floor + 3 x 24 baffle faces
+            self.assertIn("nCells:3880", read(os.path.join(out, "constant/polyMesh/owner")))   # 4000 - 3 x (4 x 10)
+        finally:
+            shutil.rmtree(d)
+
+    def test_cube_quarter_geometry_and_symmetry_by_name(self):
+        d, out = self.generate("cube_shock3d")
+        try:
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            for patch, typ, faces in (("symY", "symmetryPlane", 448), ("symZ", "symmetryPlane", 448),
+                                      ("cube", "wall", 96), ("walls", "wall", 960)):
+                self.assertRegex(b, r"%s\s*\{\s*type\s+%s;\s*nFaces\s+%d;" % (patch, typ, faces))
+            u = read(os.path.join(out, "0/U"))
+            self.assertRegex(u, r"symY\s*\{\s*type symmetryPlane;")
+            self.assertRegex(u, r"cube\s*\{\s*type slip;")
+            # volume of the quarter channel minus the cube quarter
+            from nativefoam import gmsh, polymesh
+            pm = polymesh.build(gmsh.read(os.path.join(ROOT, "examples", "cube_shock3d", "mesh.msh")), 1.0, None, {})
+            vol, _ = polymesh.check(pm)
+            self.assertAlmostEqual(sum(vol), 0.12 * 0.025 * 0.025 - 0.02 * 0.01 * 0.01, places=12)
+        finally:
+            shutil.rmtree(d)
+
+    def test_two_kernels_of_different_strength(self):
+        d, out = self.generate("colliding_blasts3d")
+        try:
+            lines = read(os.path.join(out, "0/p")).split("\n")
+            self.assertEqual(sum(1 for v in lines if v == "5000000"), 40)
+            self.assertEqual(sum(1 for v in lines if v == "2000000"), 40)
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            self.assertRegex(b, r"walls\s*\{\s*type\s+wall;\s*nFaces\s+1000;")
+        finally:
+            shutil.rmtree(d)
+
+    def test_timestep_controls_reach_the_controldict(self):
+        d1, o1 = self.generate("tube1d")
+        d2, o2 = self.generate("timestep_control1d")
+        try:
+            self.same_tree(o1, o2, except_files=("system/controlDict",))
+            c = read(os.path.join(o2, "system/controlDict"))
+            for line in ("deltaT          1e-10;", "maxCo           0.05;", "maxDeltaT       5e-08;",
+                         "maxAcousticCo   0.05;"):
+                self.assertIn(line, c)
+            a = read(os.path.join(o1, "system/controlDict")).split("\n")
+            b = c.split("\n")
+            self.assertEqual(len(a), len(b))
+            self.assertEqual(sum(1 for x, y in zip(a, b) if x != y), 4)       # exactly these four lines differ
+        finally:
+            shutil.rmtree(d1)
+            shutil.rmtree(d2)
 
 
 class HeliumArgonReference(unittest.TestCase):

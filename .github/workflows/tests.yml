@@ -47,6 +47,14 @@ jobs:
           - {example: viscous_shocktube2d, experimental: true}
           - {example: ramp2d, experimental: true}
           - {example: wedge_shock2d, experimental: true}
+          - {example: tadmor_sod1d, experimental: true}
+          - {example: standard_chem_tube1d, experimental: true}
+          - {example: msh41_tube1d, experimental: true}
+          - {example: nh3_air_phi1d, experimental: true}
+          - {example: baffles2d, experimental: true}
+          - {example: cube_shock3d, experimental: true}
+          - {example: colliding_blasts3d, experimental: true}
+          - {example: timestep_control1d, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)
