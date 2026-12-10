@@ -41,14 +41,24 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [cube_shock3d](cube_shock3d/) | Mach 2 shock on a **cube**: 3-D hex mesh with cells removed, quarter domain, `symY` / `symZ` by name, post-shock `inlet` | 4 672 | Euler | 1.2e-4 s |
 | [colliding_blasts3d](colliding_blasts3d/) | **two** `sphere` regions of different strength in a closed box (`slip` walls + 2 symmetry planes) | 4 000 | Euler | 2e-5 s |
 | [timestep_control1d](timestep_control1d/) | `initial_dt`, `max_dt`, `max_co`, `max_acoustic_co` written out (`tube1d` otherwise) | 400 | NS_Sutherland | 3e-5 s |
+| [ch4_air_tube1d](ch4_air_tube1d/) | stoichiometric **methane**-air detonation tube, `GRI30` C/H/O sub-mechanism (14 mm induction length, 1 mm cells) | 400 | NS_Sutherland | 1.8e-4 s |
+| [c2h2_air_tube1d](c2h2_air_tube1d/) | stoichiometric **acetylene**-air (1 mm induction length), 0.1 mm cells | 500 | Euler | 2e-5 s |
+| [c2h2_o2_ar_tube1d](c2h2_o2_ar_tube1d/) | C2H2 + 2.5 O2 + 70 % Ar at 20 kPa (the classical stable-detonation mixture), 30 um cells | 800 | Euler | 1.1e-5 s |
+| [c2h4_o2_tube1d](c2h4_o2_tube1d/) | **ethylene**-oxygen at 10 kPa, D_CJ 2264 m/s, T_CJ 3480 K (thermo to 6000 K), explicit `inert` | 500 | Euler | 3.5e-5 s |
+| [ch4_o2_ar_tube1d](ch4_o2_ar_tube1d/) | CH4 + 2 O2 + 70 % Ar at 50 kPa | 800 | Euler | 3.6e-5 s |
+| [c3h8_air_tube1d](c3h8_air_tube1d/) | stoichiometric **propane**-air, 34-species sub-mechanism with C3H7 / C3H8 | 600 | NS_Sutherland | 6.6e-5 s |
+| [syngas_air_tube1d](syngas_air_tube1d/) | **syngas** (50 % CO + 50 % H2) in air by `phi`, 13 species / 41 reactions | 600 | Euler | 9e-6 s |
+| [h2_ch4_air_tube1d](h2_ch4_air_tube1d/) | **H2/CH4 fuel blend** (50/50) in air by `phi` | 400 | NS_Sutherland | 4.3e-5 s |
+| [c2h6_air_tube1d](c2h6_air_tube1d/) | stoichiometric **ethane**-air detonation tube | 600 | Euler | 6.6e-5 s |
+| [ch4_ignition_tube1d](ch4_ignition_tube1d/) | methane-air autoignition in a closed box at 1500 K; delays 3.05 / 1.09 / 0.21 ms at 1400 / 1500 / 1700 K from `calc ignition` | 20 | Euler | 2.5e-3 s |
 
 Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air`,
 `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
 species, 7 in all), `jet2d` and `shock_bubble2d` (He and the five air species, 6), `h2_argon1d` and `reflected_shock1d` (the H2/O2 subset with AR instead of N2), `onestep_mechanism1d`
-(7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry) and `nh3_tube1d` (all 33).
+(7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry), `nh3_tube1d` (all 33) and the ten `GRI30` examples below (`mechanism = "GRI30"`: 32 species for most, 34 for propane, 13 for syngas).
 These are **demonstration** cases at deliberately small sizes; they show how to set a case up, not converged physics.
 None of them has been run end to end in OpenFOAM by the author (see `KNOWN_ISSUES.md`). The CI job runs `tube1d` and
-`shocktube_air` as required checks and the twenty-eight newest examples (from `shocktube_heliumargon` on) as short,
+`shocktube_air` as required checks and the thirty-eight newest examples (from `shocktube_heliumargon` on) as short,
 non-blocking (experimental) smoke runs.
 
 ### Where to find a feature
@@ -85,6 +95,10 @@ non-blocking (experimental) smoke runs.
 | several regions of the same shape | `colliding_blasts3d` (two spheres), `riemann2d` (boxes) |
 | time-step controls (`initial_dt`, `max_dt`, `max_co`, `max_acoustic_co`) | `timestep_control1d` (all four), `shocktube_air` and others (`initial_dt`) |
 | quarter-domain 3-D with two symmetry planes | `cube_shock3d`, `colliding_blasts3d` |
+| built-in mechanism `GRI30` (GRI-Mech 3.0; methane, acetylene, ethylene, ethane, propane, syngas) | `ch4_air_tube1d`, `c2h2_air_tube1d`, `c2h2_o2_ar_tube1d`, `c2h4_o2_tube1d`, `ch4_o2_ar_tube1d`, `c3h8_air_tube1d`, `c2h6_air_tube1d`, `syngas_air_tube1d`, `h2_ch4_air_tube1d`, `ch4_ignition_tube1d` |
+| argon-diluted fuel-oxygen mixtures (inert `AR`) | `c2h2_o2_ar_tube1d`, `ch4_o2_ar_tube1d`, `h2_argon1d` |
+| `phi` with fuel mixtures (several fuel species) | `h2_ch4_air_tube1d`, `syngas_air_tube1d`, `nh3_air_phi1d` |
+| explicit `inert` species with zero mass fraction | `c2h4_o2_tube1d` |
 
 Meshes were written without Gmsh by `tools/make_example_mesh.py` (re-run it to regenerate them; the registry
 `EXAMPLE_MESHES` in that file lists the mesh of every example). For your own

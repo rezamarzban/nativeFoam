@@ -37,7 +37,7 @@ The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private
 |---|---|
 | `mesh, pressure, temperature, end_time, write_every` | required |
 | `composition` (mole fractions) **or** `phi`+`fuel`+`oxidizer` | initial mixture (stoichiometry from the C/H/O content in the thermo file) |
-| `mechanism` | built-in `"NH3-33"` (33 species, 251 reactions, from the detonationFoam tutorial) or `dict(species=, reactions=, thermo=)` paths to your own OpenFOAM-format files |
+| `mechanism` | built-in `"NH3-33"` (33 species, 251 reactions, from the detonationFoam tutorial) or `"GRI30"` (GRI-Mech 3.0: 53 species, 325 reactions, methane / acetylene / ethylene / ethane / propane / syngas, see [`docs/GRI30.md`](docs/GRI30.md)), or `dict(species=, reactions=, thermo=)` paths to your own OpenFOAM-format files |
 | `species` | keep only these species; reactions involving others are dropped, third-body lists shortened |
 | `inert` | inert species (default: the most abundant of AR, HE, N2 in the mixture) |
 | `solver_type` | `NS_Sutherland` (default) or `Euler` (`NS_mixtureAverage` needs extra transport files: not generated) |
@@ -72,7 +72,7 @@ nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map,
 See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
-Thirty-three ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
+Forty-three ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
 `tube1d` (1-D, with the full description of the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)),
 `shocktube_air` (non-reacting Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm,
 sudden expansion), `blast3d` (3-D octant, sphere region, symmetry planes), `shocktube_heliumargon` (two gases, exact
@@ -85,7 +85,10 @@ reference script), `ignition_tube1d` (autoignition in a closed box), `nh3_tube1d
 `viscous_shocktube2d` (shock-induced boundary layer), `ramp2d` (oblique shock, sheared mesh), `wedge_shock2d` (shock reflection on a ramp),
 `tadmor_sod1d` (the `Tadmor` flux), `standard_chem_tube1d` (`chemistry = "standard"`), `msh41_tube1d` (Gmsh MSH 4.1 mesh),
 `nh3_air_phi1d` (NH3/H2 blend in air by `phi`), `baffles2d` (channel with baffles), `cube_shock3d` (shock on a cube, 3-D),
-`colliding_blasts3d` (two blasts in a closed box) and `timestep_control1d` (the time-step controls).
+`colliding_blasts3d` (two blasts in a closed box), `timestep_control1d` (the time-step controls) and ten hydrocarbon examples with the new built-in
+GRI-Mech 3.0 (`mechanism = "GRI30"`): methane-air (`ch4_air_tube1d`), acetylene (`c2h2_air_tube1d`, `c2h2_o2_ar_tube1d`), ethylene-oxygen (`c2h4_o2_tube1d`),
+methane-oxygen-argon (`ch4_o2_ar_tube1d`), propane (`c3h8_air_tube1d`), ethane (`c2h6_air_tube1d`), syngas (`syngas_air_tube1d`), an H2/CH4 blend
+(`h2_ch4_air_tube1d`) and methane autoignition (`ch4_ignition_tube1d`).
 
 ## Run with the ghcr.io image
 ```
@@ -97,4 +100,4 @@ cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ## Tests
 `python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and
 runs them for a few steps inside the OpenFOAM-8 + detonationFoam image (`tube1d` and `shocktube_air` must pass; the
-twenty-eight newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.
+thirty-eight newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.

@@ -486,6 +486,13 @@ def _tube_mesh(nx, **kw):
     return nodes, els, dict(TUBE_NAMES)
 
 
+def _gas_tube(nx, lx):
+    """Tube for the hydrocarbon examples: nx cells over lx metres, cross-section 40 cell lengths (at most 10 mm) square,
+    so the cells never get more needle-like than in tube1d."""
+    side = min(0.01, 40.0 * lx / nx)
+    return _tube_mesh(nx, lx=lx, ly=side, lz=side)
+
+
 # example name -> function that builds its mesh as (nodes, elements, physical names)
 EXAMPLE_MESHES = [
     ("tube1d", lambda: _tube_mesh(400)),
@@ -521,6 +528,16 @@ EXAMPLE_MESHES = [
     ("cube_shock3d", cube_shock3d),
     ("colliding_blasts3d", colliding_blasts3d),
     ("timestep_control1d", lambda: _tube_mesh(400)),
+    ("ch4_air_tube1d", lambda: _gas_tube(400, 0.4)),
+    ("c2h2_air_tube1d", lambda: _gas_tube(500, 0.05)),
+    ("c2h2_o2_ar_tube1d", lambda: _gas_tube(800, 0.024)),
+    ("c2h4_o2_tube1d", lambda: _gas_tube(500, 0.1)),
+    ("ch4_o2_ar_tube1d", lambda: _gas_tube(800, 0.08)),
+    ("c3h8_air_tube1d", lambda: _gas_tube(600, 0.15)),
+    ("syngas_air_tube1d", lambda: _gas_tube(600, 0.02)),
+    ("h2_ch4_air_tube1d", lambda: _gas_tube(400, 0.1)),
+    ("c2h6_air_tube1d", lambda: _gas_tube(600, 0.15)),
+    ("ch4_ignition_tube1d", lambda: _gas_tube(20, 0.01)),
 ]
 
 # examples whose mesh file is MSH 4.1 ASCII (all others: MSH 2.2 ASCII)

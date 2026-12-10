@@ -11,8 +11,9 @@
    the DLB variant is copied from the tutorial. Use `DLB` unless you have checked `standard`.
 4. **Sub-mechanisms.** `species=[...]` only filters the shipped reactions. A 9-species H2/O2/N2 subset of the
    NH3 mechanism is a sub-mechanism, not a validated H2 mechanism; check ignition delay / flame speed for your use.
-   Give your own `reactions/thermo/species` files for a different mechanism (a CHEMKIN converter is planned).
-5. **Only the built-in `NH3-33` mechanism is shipped**, and `NS_mixtureAverage` (needs `binaryDiff`, species mu/lambda
+   Give your own `reactions/thermo/species` files for a different mechanism. `tools/cantera_to_foam.py` converts a Cantera YAML mechanism (that is how
+   `GRI30` was made); a CHEMKIN converter does not exist.
+5. **Only the built-in `NH3-33` and `GRI30` mechanisms are shipped**, and `NS_mixtureAverage` (needs `binaryDiff`, species mu/lambda
    files) is not generated. `momentumTransport` is always `laminar`; no dynamic mesh, no ROUNDSchemes options.
 6. `SW_position_limit` / "Leading shock location": detonationFoam stops when cells with `p > 101425 Pa` (fixed
    threshold) reach this x; its own default is 1.0 m. nativeFoam writes 1e30 unless `shock_stop_x` is given, and
@@ -22,7 +23,7 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the twenty-eight newest examples as
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the thirty-eight newest examples as
    short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
    `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d`) drops the DLB libraries from `controlDict`; that combination is untested. The
    file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers
@@ -79,3 +80,12 @@
 22. **`nh3_air_phi1d` uses a hand-picked 17-species / 95-reaction subset** of the ammonia chemistry (item 4): it is a sub-mechanism, not a validated
     ammonia mechanism. `calc equilibrium` and `calc cj` converge for it (item 15 is not triggered because radicals are in the list). NH3-air at
     1 atm and 300 K is hard to detonate in practice, so the CJ/ZND numbers in its README are idealised values.
+23. **`GRI30` was checked against Cantera, not against the solver.** Equilibrium temperature and ignition delays of the converted mechanism agree with Cantera
+    (within 2 K in equilibrium temperature, 1.2 % in ignition delay; `docs/GRI30.md`), but no hydrocarbon example has been run in OpenFOAM: the format (reaction types, 53-species efficiency lists, the transport fits
+    for `NS_Sutherland`, thermo to 6000 K, the species name `CH2S`) is the one of `NH3-33`, so the first CI run decides.
+24. **Inert species of zero mass fraction.** `c2h4_o2_tube1d` has no N2/AR/HE in the mixture and sets `inert = "N2"` with mass fraction 0; untested in the solver.
+25. **The GRI-Mech 3.0 sub-mechanisms are not validated for the examples' conditions.** The mechanism was optimised for natural gas; acetylene/ethylene/propane and
+    the oxygen mixtures lie outside that range, and the nitrogen chemistry is dropped (`docs/GRI30.md`).
+26. **Detonation formation is not shown.** The drivers of the hydrocarbon examples (20 cells at 90 atm / 2000 K) are the ones of the hydrogen examples; for methane-air, with a
+    14 mm induction length, they may produce a decaying shock-flame complex instead of a detonation. The CJ/ZND numbers in the READMEs are idealised values.
+27. **Slow calculators with many species.** `calc ignition` with the 53-species set takes about 4 minutes per temperature (pure Python); use `species=[...]`.

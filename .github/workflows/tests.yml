@@ -55,6 +55,16 @@ jobs:
           - {example: cube_shock3d, experimental: true}
           - {example: colliding_blasts3d, experimental: true}
           - {example: timestep_control1d, experimental: true}
+          - {example: ch4_air_tube1d, experimental: true}
+          - {example: c2h2_air_tube1d, experimental: true}
+          - {example: c2h2_o2_ar_tube1d, experimental: true}
+          - {example: c2h4_o2_tube1d, experimental: true}
+          - {example: ch4_o2_ar_tube1d, experimental: true}
+          - {example: c3h8_air_tube1d, experimental: true}
+          - {example: syngas_air_tube1d, experimental: true}
+          - {example: h2_ch4_air_tube1d, experimental: true}
+          - {example: c2h6_air_tube1d, experimental: true}
+          - {example: ch4_ignition_tube1d, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)

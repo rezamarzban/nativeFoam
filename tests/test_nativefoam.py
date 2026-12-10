@@ -374,6 +374,16 @@ class ShippedExamples(unittest.TestCase):
         "cube_shock3d": (4672, {"inlet", "outlet", "walls", "symY", "symZ", "cube"}, 1200, 5),
         "colliding_blasts3d": (4000, {"ymin", "zmin", "walls"}, 40, 9),
         "timestep_control1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 9),
+        "ch4_air_tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "c2h2_air_tube1d": (500, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "c2h2_o2_ar_tube1d": (800, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "c2h4_o2_tube1d": (500, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "ch4_o2_ar_tube1d": (800, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "c3h8_air_tube1d": (600, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 34),
+        "syngas_air_tube1d": (600, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 13),
+        "h2_ch4_air_tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "c2h6_air_tube1d": (600, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
+        "ch4_ignition_tube1d": (20, {"inlet", "outlet", "walls", "frontAndBack"}, None, 32),
     }
 
     @staticmethod
@@ -901,6 +911,79 @@ class FourthBatchDetails(unittest.TestCase):
         finally:
             shutil.rmtree(d1)
             shutil.rmtree(d2)
+
+
+class GRI30Mechanism(unittest.TestCase):
+    """The built-in GRI-Mech 3.0 (converted with tools/cantera_to_foam.py) and its sub-mechanisms."""
+
+    @classmethod
+    def setUpClass(cls):
+        from nativefoam import mechanism
+        cls.M = mechanism
+        cls.mech = mechanism.load("GRI30")
+
+    CHO = ("H2 H O O2 OH H2O HO2 H2O2 C CH CH2 CH2S CH3 CH4 CO CO2 HCO CH2O CH2OH CH3O CH3OH C2H C2H2 C2H3 C2H4 C2H5 C2H6 "
+           "HCCO CH2CO HCCOH N2 AR").split()
+
+    def test_size_names_and_thermo_range(self):
+        self.assertIn("GRI30", self.M.builtin_names())
+        self.assertEqual(len(self.mech.species), 53)
+        self.assertEqual(self.mech.n_reactions, 325)
+        self.assertIn("CH2S", self.mech.species)
+        self.assertFalse([n for n in self.mech.species if "(" in n or ")" in n])
+        thermo = read(os.path.join(ROOT, "nativefoam/data/mechanisms/GRI30/thermo.foam"))
+        highs = [float(v) for v in re.findall(r"Thigh\s+([0-9.e+]+);", thermo)]
+        lows = [float(v) for v in re.findall(r"Tlow\s+([0-9.e+]+);", thermo)]
+        self.assertEqual((len(highs), len(lows)), (53, 53))
+        self.assertEqual(min(highs), 5000.0)                    # N2, AR, C3H7, C3H8, HCCO H, ... stop at 5000 K
+        self.assertEqual(sum(1 for v in highs if v == 6000.0), 43)
+        self.assertLessEqual(max(lows), 300.0)
+
+    def test_every_reaction_conserves_the_elements(self):
+        body = self.mech._reaction_body()
+        blocks = self.M._blocks(body)[0]
+        self.assertEqual(len(blocks), 325)
+        for name, inner in blocks:
+            eq = re.search(r'reaction\s+"([^"]+)"', inner).group(1)
+            left, right = eq.split("=")
+
+            def count(side):
+                tot = {}
+                for sp in [t.strip() for t in side.split("+")]:
+                    for el, n in self.mech.elements(sp).items():
+                        tot[el] = tot.get(el, 0) + n
+                return tot
+            self.assertEqual(count(left), count(right), eq)
+
+    def test_sub_mechanism_sizes(self):
+        c3 = self.CHO + ["C3H7", "C3H8"]
+        c1 = [n for n in self.CHO if not n.startswith("C2") and n not in ("HCCO", "CH2CO", "HCCOH")]
+        syn = "H2 H O O2 OH H2O HO2 H2O2 CO CO2 HCO N2 AR".split()
+        for names, nsp, nrx in ((self.CHO, 32, 186), (c3, 34, 200), (c1, 23, 126), (syn, 13, 41)):
+            sub = self.mech.subset(names)
+            self.assertEqual((len(names), sub.n_reactions), (nsp, nrx))
+
+    def test_equilibrium_temperatures_agree_with_cantera(self):
+        # Cantera 3.2 (gri30_highT.yaml), HP equilibrium from 300 K / 101325 Pa: 2225.58, 2540.21, 3173.40 K
+        from nativefoam import calc
+        for comp, ref in (("CH4:1,O2:2,N2:7.52", 2225.58), ("C2H2:1,O2:2.5,N2:9.4", 2540.21), ("C2H4:1,O2:3", 3173.40)):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = calc.main(["equilibrium", "--mechanism", "GRI30", "--composition", comp, "--T", "300", "--p", "101325"])
+            self.assertEqual(rc, 0)
+            T = float(re.search(r"T = ([0-9.]+) K", buf.getvalue()).group(1))
+            self.assertAlmostEqual(T, ref, delta=2.5, msg=comp)
+
+    def test_converter_tool_is_valid_python(self):
+        import ast
+        ast.parse(read(os.path.join(ROOT, "tools", "cantera_to_foam.py")))
+
+    def test_hydrocarbon_cases_use_the_built_in_mechanism(self):
+        for name in ("ch4_air_tube1d", "c2h2_o2_ar_tube1d", "c3h8_air_tube1d", "syngas_air_tube1d"):
+            case = read(os.path.join(ROOT, "examples", name, "case.py"))
+            self.assertIn('mechanism = "GRI30"', case, name)
+        # the explicit inert species of the oxygen-only mixture and the automatic AR of the diluted ones
+        self.assertIn('inert = "N2"', read(os.path.join(ROOT, "examples", "c2h4_o2_tube1d", "case.py")))
 
 
 class HeliumArgonReference(unittest.TestCase):
