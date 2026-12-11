@@ -51,28 +51,33 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [h2_ch4_air_tube1d](h2_ch4_air_tube1d/) | **H2/CH4 fuel blend** (50/50) in air by `phi` | 400 | NS_Sutherland | 4.3e-5 s |
 | [c2h6_air_tube1d](c2h6_air_tube1d/) | stoichiometric **ethane**-air detonation tube | 600 | Euler | 6.6e-5 s |
 | [ch4_ignition_tube1d](ch4_ignition_tube1d/) | methane-air autoignition in a closed box at 1500 K; delays 3.05 / 1.09 / 0.21 ms at 1400 / 1500 / 1700 K from `calc ignition` | 20 | Euler | 2.5e-3 s |
+| [bursting_vessel3d](bursting_vessel3d/) | burst of a 1-litre, 100-bar air vessel: hot sphere, TNT equivalent and octant energy from **`calc blast`** | 13 824 | Euler | 1.2e-4 s |
+| [h2_column1d](h2_column1d/) | hydrogen layers left by diffusion in a column (profile from **`calc mixing --emit-regions`**), ignited at the closed bottom | 400 | Euler | 3e-4 s / x = 470 mm |
+| [narrow_channel2d](narrow_channel2d/) | detonation in a 2-D channel one cell wide, sized with **`calc cellsize`** (cell size, d_c, cell count); half-width driver | 22 400 | Euler | 6e-5 s / x = 90 mm |
 
 Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air`,
 `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
-species, 7 in all), `jet2d` and `shock_bubble2d` (He and the five air species, 6), `h2_argon1d` and `reflected_shock1d` (the H2/O2 subset with AR instead of N2), `onestep_mechanism1d`
+species, 7 in all), `jet2d` and `shock_bubble2d` (He and the five air species, 6), `h2_argon1d`, `reflected_shock1d` and `narrow_channel2d` (the H2/O2 subset with AR instead of N2), `bursting_vessel3d` (5-species air subset), `onestep_mechanism1d`
 (7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry), `nh3_tube1d` (all 33) and the ten `GRI30` examples below (`mechanism = "GRI30"`: 32 species for most, 34 for propane, 13 for syngas).
 These are **demonstration** cases at deliberately small sizes; they show how to set a case up, not converged physics.
 None of them has been run end to end in OpenFOAM by the author (see `KNOWN_ISSUES.md`). The CI job runs `tube1d` and
-`shocktube_air` as required checks and the thirty-eight newest examples (from `shocktube_heliumargon` on) as short,
+`shocktube_air` as required checks and the forty-one newest examples (from `shocktube_heliumargon` on) as short,
 non-blocking (experimental) smoke runs.
 
 ### Where to find a feature
 | feature | examples |
 |---|---|
 | `box` region | `tube1d`, `shocktube_air`, `channel2d`, `diffraction2d`, `shocktube_heliumargon`, `nh3_tube1d`, `stratified1d`, `h2_argon1d`, `riemann2d` (three boxes with `U`), `shock_block2d`, `onestep_mechanism1d`, `reflected_shock1d`, `shock_bubble2d`, `viscous_shocktube2d`, `wedge_shock2d` |
-| `sphere` region | `blast3d`, `tet_blast3d`, `mixed_blast3d` |
+| `sphere` region | `blast3d`, `tet_blast3d`, `mixed_blast3d`, `bursting_vessel3d` |
 | `cylinder` region | `cylinder_driver3d` (axis along x), `blast2d` (axis along z: a disc) |
-| region `composition` (other gases or mixtures in the same domain) | `stratified1d`, `shocktube_heliumargon`, `shock_bubble2d` (helium disc) |
+| region `composition` (other gases or mixtures in the same domain) | `stratified1d`, `shocktube_heliumargon`, `shock_bubble2d` (helium disc), `h2_column1d` (ten layers) |
+| setup numbers from the new calculators (`calc blast`, `calc mixing`, `calc cellsize`) | `bursting_vessel3d`, `h2_column1d`, `narrow_channel2d` |
+| driver that covers only part of the channel width | `narrow_channel2d` |
 | boundary `inlet` with `U`, boundary `pressureOutlet` | `step2d`, `jet2d`, `flatplate2d`, `shock_block2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `reflected_shock1d` (`inlet` only, with `outlet` or `pressureOutlet` where listed in the example) |
-| boundary `symmetry` | `channel2d`, `blast3d`, `blast2d`, `tet_blast3d`, `colliding_blasts3d` |
+| boundary `symmetry` | `channel2d`, `blast3d`, `blast2d`, `tet_blast3d`, `colliding_blasts3d`, `bursting_vessel3d` |
 | 2-D mesh, automatic `empty` extrusion | `channel2d`, `diffraction2d`, `blast2d`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d` (triangles), `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d` |
 | full 33-species mechanism (no `species` line) | `nh3_tube1d` |
-| `chemistry = "off"` | `shocktube_air`, `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d`, `cube_shock3d` |
+| `chemistry = "off"` | `bursting_vessel3d`, `shocktube_air`, `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d`, `cube_shock3d` |
 | tetrahedral mesh / mesh in millimetres (`scale`) | `tet_blast3d` / `diffraction2d` |
 | triangle 2-D mesh (prisms), `thickness` | `shock_block2d` |
 | mixed cell types (hexahedra + pyramids) | `mixed_blast3d` |
@@ -96,7 +101,7 @@ non-blocking (experimental) smoke runs.
 | time-step controls (`initial_dt`, `max_dt`, `max_co`, `max_acoustic_co`) | `timestep_control1d` (all four), `shocktube_air` and others (`initial_dt`) |
 | quarter-domain 3-D with two symmetry planes | `cube_shock3d`, `colliding_blasts3d` |
 | built-in mechanism `GRI30` (GRI-Mech 3.0; methane, acetylene, ethylene, ethane, propane, syngas) | `ch4_air_tube1d`, `c2h2_air_tube1d`, `c2h2_o2_ar_tube1d`, `c2h4_o2_tube1d`, `ch4_o2_ar_tube1d`, `c3h8_air_tube1d`, `c2h6_air_tube1d`, `syngas_air_tube1d`, `h2_ch4_air_tube1d`, `ch4_ignition_tube1d` |
-| argon-diluted fuel-oxygen mixtures (inert `AR`) | `c2h2_o2_ar_tube1d`, `ch4_o2_ar_tube1d`, `h2_argon1d` |
+| argon-diluted fuel-oxygen mixtures (inert `AR`) | `c2h2_o2_ar_tube1d`, `ch4_o2_ar_tube1d`, `h2_argon1d`, `narrow_channel2d` |
 | `phi` with fuel mixtures (several fuel species) | `h2_ch4_air_tube1d`, `syngas_air_tube1d`, `nh3_air_phi1d` |
 | explicit `inert` species with zero mass fraction | `c2h4_o2_tube1d` |
 
@@ -116,7 +121,8 @@ Every example README ends with a "Tools" section holding the commands and the nu
 
 | command | what it does |
 |---|---|
-| `nativefoam calc mixture\|equilibrium\|cj\|znd\|ignition\|budget CASE` | initial-state properties, flame temperature, Chapman-Jouguet speed/state, ZND reaction-zone lengths with a mesh-resolution verdict, autoignition delay, time step and size of the run |
+| `nativefoam calc mixture\|equilibrium\|cj\|znd\|ignition\|budget\|cellsize CASE` | initial-state properties, flame temperature, Chapman-Jouguet speed/state, ZND reaction-zone lengths with a mesh-resolution verdict, autoignition delay, time step and size of the run, detonation cell size with tube criteria and cell count |
+| `nativefoam calc blast\|bleve\|mixing ...` | no case needed: TNT equivalent and hot-sphere state, BLEVE energy and fireball, gas-release mixing profile and layered `regions` |
 | `nativefoam post info\|history\|front\|probe\|profile\|integrals\|csv CASE/foam` | extrema, front position and speed (with `--cj` the ratio to D_CJ), time series at a point, line profiles, mass/species/momentum/energy totals, CSV export |
 | `nativefoam gif CASE/foam FIELD -o out.gif` | animated GIF: line plot for 1-D tubes, colour map for 2-D cases, `--slice z=...` for 3-D; log scale, colormaps, fixed scale |
 

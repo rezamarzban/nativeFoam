@@ -23,7 +23,7 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the thirty-eight newest examples as
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the forty-one newest examples as
    short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
    `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d`) drops the DLB libraries from `controlDict`; that combination is untested. The
    file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers

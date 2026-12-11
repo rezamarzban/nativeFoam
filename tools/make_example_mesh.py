@@ -538,6 +538,9 @@ EXAMPLE_MESHES = [
     ("h2_ch4_air_tube1d", lambda: _gas_tube(400, 0.1)),
     ("c2h6_air_tube1d", lambda: _gas_tube(600, 0.15)),
     ("ch4_ignition_tube1d", lambda: _gas_tube(20, 0.01)),
+    ("bursting_vessel3d", lambda: blast3d(24, 0.144)),
+    ("h2_column1d", lambda: _gas_tube(400, 0.5)),
+    ("narrow_channel2d", lambda: channel2d(400, 56, 0.1, 0.014)),
 ]
 
 # examples whose mesh file is MSH 4.1 ASCII (all others: MSH 2.2 ASCII)

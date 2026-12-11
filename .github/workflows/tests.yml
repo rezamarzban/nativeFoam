@@ -65,6 +65,9 @@ jobs:
           - {example: h2_ch4_air_tube1d, experimental: true}
           - {example: c2h6_air_tube1d, experimental: true}
           - {example: ch4_ignition_tube1d, experimental: true}
+          - {example: bursting_vessel3d, experimental: true}
+          - {example: h2_column1d, experimental: true}
+          - {example: narrow_channel2d, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)

@@ -75,7 +75,7 @@ nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map,
 See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
-Forty-three ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
+Forty-six ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
 `tube1d` (1-D, with the full description of the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)),
 `shocktube_air` (non-reacting Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm,
 sudden expansion), `blast3d` (3-D octant, sphere region, symmetry planes), `shocktube_heliumargon` (two gases, exact
@@ -103,4 +103,4 @@ cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ## Tests
 `python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and
 runs them for a few steps inside the OpenFOAM-8 + detonationFoam image (`tube1d` and `shocktube_air` must pass; the
-thirty-eight newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.
+forty-one newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.

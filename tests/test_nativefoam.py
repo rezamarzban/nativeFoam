@@ -384,6 +384,9 @@ class ShippedExamples(unittest.TestCase):
         "h2_ch4_air_tube1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
         "c2h6_air_tube1d": (600, {"inlet", "outlet", "walls", "frontAndBack"}, 20, 32),
         "ch4_ignition_tube1d": (20, {"inlet", "outlet", "walls", "frontAndBack"}, None, 32),
+        "bursting_vessel3d": (13824, {"xmin", "ymin", "zmin", "outlet"}, 585, 5),
+        "h2_column1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 4, 9),
+        "narrow_channel2d": (22400, {"inlet", "outlet", "walls", "frontAndBack"}, 560, 9),
     }
 
     @staticmethod
@@ -911,6 +914,71 @@ class FourthBatchDetails(unittest.TestCase):
         finally:
             shutil.rmtree(d1)
             shutil.rmtree(d2)
+
+
+class CalcDrivenExamples(unittest.TestCase):
+    """Examples whose numbers come from `nativefoam calc blast | mixing | cellsize` stay in step with the tools."""
+
+    @staticmethod
+    def tool(argv):
+        from nativefoam import calc
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = calc.main(argv)
+        assert rc == 0
+        return buf.getvalue()
+
+    def test_vessel_region_is_what_calc_blast_prints(self):
+        out = self.tool(["blast", "--vessel-p", "1e7", "--vessel-v", "1e-3", "--symmetry", "8"])
+        m = re.search(r"radius=([0-9.e+-]+), p=([0-9.e+-]+), T=([0-9.]+)\)\]", out)
+        r = params.load(os.path.join(ROOT, "examples", "bursting_vessel3d")).regions[0]
+        self.assertAlmostEqual(r["radius"], float(m.group(1)), places=6)
+        self.assertEqual(r["p"], float(m.group(2)))
+        self.assertEqual(r["T"], float(m.group(3)))
+        self.assertIn("W = 0.00538 kg", out)
+
+    def test_column_layers_are_what_calc_mixing_prints(self):
+        out = self.tool(["mixing", "--length", "0.5", "--diffusivity", "6.1e-5", "--d-rho", "1.1", "--x0", "0.30",
+                         "--emit-regions", "600", "--gas", "H2"])
+        printed = re.findall(r"composition=dict\(H2=([0-9.e+-]+), O2=([0-9.e+-]+), N2=([0-9.e+-]+)\)", out)
+        regs = params.load(os.path.join(ROOT, "examples", "h2_column1d")).regions
+        layers = [r for r in regs if "composition" in r]
+        self.assertEqual(len(printed), 10)
+        self.assertEqual(len(layers), 10)
+        for (h2, o2, n2), r in zip(printed, layers):
+            self.assertAlmostEqual(r["composition"]["H2"], float(h2), places=5)
+            self.assertAlmostEqual(r["composition"]["O2"], float(o2), places=5)
+            self.assertAlmostEqual(r["composition"]["N2"], float(n2), places=5)
+        h = [r["composition"]["H2"] for r in layers]
+        self.assertTrue(all(a > b for a, b in zip(h, h[1:])))            # hydrogen decreases towards the open top
+        self.assertLess(h[-1] * 100, 4.0)                                # top layer below the LEL of hydrogen (4 vol%)
+
+    def test_column_generates_one_composition_per_layer(self):
+        d, out = NewExampleDetails.generate("h2_column1d")
+        try:
+            h2 = MoreExampleDetails.field(out, "H2")
+            self.assertEqual(len(h2), 400)
+            self.assertAlmostEqual(h2[0], max(h2), places=12)
+            self.assertAlmostEqual(h2[-1], min(h2), places=12)
+            self.assertEqual(len(set(round(v, 9) for v in h2)), 10)      # ten layers
+            p = MoreExampleDetails.field(out, "p")
+            self.assertEqual(p.count(9119250.0), 4)                      # the driver
+        finally:
+            shutil.rmtree(d)
+
+    def test_narrow_channel_is_flagged_by_cellsize(self):
+        out = self.tool(["cellsize", os.path.join(ROOT, "examples", "narrow_channel2d"), "--diameter", "0.014", "--length", "0.1"])
+        self.assertIn("tube diameter / lambda = 1.0", out)
+        self.assertIn("below d_c", out)
+        self.assertIn("22400 cells", out)
+        d, o = NewExampleDetails.generate("narrow_channel2d")
+        try:
+            p = MoreExampleDetails.field(o, "p")
+            self.assertEqual(p.count(4e5), 560)                          # lower half of the width only
+            self.assertEqual(p[0], 4e5)                                  # cell 0: x < 5 mm, y < 7 mm
+            self.assertEqual(p[400 * 55], 20000.0)                       # same x at the top row: undisturbed
+        finally:
+            shutil.rmtree(d)
 
 
 class GRI30Mechanism(unittest.TestCase):
