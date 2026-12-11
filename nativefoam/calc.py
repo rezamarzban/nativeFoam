@@ -6,6 +6,10 @@
     nativefoam calc znd         [CASE]   ZND reaction-zone lengths and mesh-resolution advice
     nativefoam calc ignition    [CASE]   constant-pressure autoignition delay
     nativefoam calc budget      [CASE]   time step and number of steps the case needs
+    nativefoam calc cellsize    [CASE]   detonation cell-size estimate, tube-size criteria, mesh size and cell count
+    nativefoam calc blast                 TNT equivalence, overpressure vs distance, bursting-sphere initial state
+    nativefoam calc bleve                 flash fraction, superheat energy, fireball and blast of a BLEVE
+    nativefoam calc mixing                gas release in a column: Gr, Sc, Sh, mixing times, vol% profiles, flammable span
 
 CASE: directory with case.py (or the file).  Without CASE give --mechanism and --composition.
 Overrides: --T, --p, --composition H2:2,O2:1,N2:3.76, --species N2,H2,O2,..., --mechanism NAME.
@@ -24,6 +28,7 @@ from . import equilibrium as EQ
 from . import kinetics as K
 from . import detonation as DT
 from . import reactor as RX
+from . import hazard as HZ
 
 
 class Setup(object):
@@ -265,6 +270,217 @@ def cmd_budget(s, args):
     return 0
 
 
+# ------------------------------------------------------- cell size, blast, BLEVE, mixing (nativefoam.hazard)
+def _fmt_len(x):
+    return "%.4g m (%.4g mm)" % (x, x * 1e3)
+
+
+def cmd_cellsize(s, args):
+    cj, vn = cj_state(s)
+    z = DT.znd(s.th, _kin(s), s.Y, s.T, s.p, cj.D, cj=cj)
+    if not z.x_ind:
+        raise NativeFoamError("no induction length found (the mixture does not react behind the von Neumann shock)")
+    A = args.factor
+    cell = HZ.cell_size_from_induction(z.x_ind, A)
+    print("%s   initial state T = %g K, p = %g Pa" % (s.label, s.T, s.p))
+    print("ZND at D_CJ = %.1f m/s: induction length Delta_i = %s, half-reaction length %s"
+          % (cj.D, _fmt_len(z.x_ind), _fmt_len(z.x50) if z.x50 else "not reached"))
+    print("\ndetonation cell size  lambda = A * Delta_i  (empirical, mixture dependent)")
+    print("  A = %-5g lambda = %s   <- used below" % (A, _fmt_len(cell)))
+    for a in (10.0, 50.0):
+        if a != A:
+            print("  A = %-5g lambda = %s" % (a, _fmt_len(a * z.x_ind)))
+    print("  The factor A varies strongly between mixtures: treat lambda as an order of magnitude and check it")
+    print("  against measured cell sizes of your mixture (e.g. the Caltech detonation database) when you have them.")
+    print("\nsize criteria for this lambda")
+    print("  critical tube diameter   d_c ~ 13 lambda   = %s   (smaller tubes do not transmit the detonation)"
+          % _fmt_len(HZ.critical_tube_diameter(cell)))
+    print("  single-head spin limit   d ~ lambda / pi   = %s" % _fmt_len(HZ.single_head_spin_diameter(cell)))
+    print("  DDT size criterion       L >= 7 lambda     = %s   (Dorofeev-type: a characteristic size below this does not make DDT)"
+          % _fmt_len(HZ.ddt_size_limit(cell)))
+    n = args.cells_per_induction
+    h = z.x_ind / n
+    print("\nmesh size")
+    print("  %g cells per induction length  ->  h <= %s;  that is %.0f cells per lambda" % (n, _fmt_len(h), cell / h))
+    hc = _mesh_h(s)
+    if hc is not None:
+        print("  this case's mesh: smallest cell edge %.4g m (%d cells): %.2f cells per induction length (%s), %.1f cells per lambda"
+              % (hc, s.mesh_cells, z.x_ind / hc, verdict(z.x_ind / hc), cell / hc))
+    if args.diameter:
+        Dm = args.diameter
+        L = args.length or Dm
+        c2 = (Dm / h) * (L / h)
+        c3 = math.pi / 4.0 * Dm * Dm * L / h ** 3
+        print("  channel/tube %.4g m wide and %.4g m long at h = %.4g m:  about %.3g cells in 2-D, %.3g cells in 3-D (round tube)"
+              % (Dm, L, h, c2, c3))
+        print("  tube diameter / lambda = %.1f  (%s)" % (Dm / cell, "above d_c" if Dm >= HZ.critical_tube_diameter(cell)
+                                                        else "below d_c: the detonation may fail"))
+    return 0
+
+
+def _blast_report(E, eff, args, label):
+    W = HZ.tnt_mass(E, eff, args.tnt_energy)
+    if args.surface:
+        W *= 1.8
+    print("energy %s: %.4g J  ->  TNT equivalent W = %.4g kg%s  (E_TNT = %.4g J/kg, efficiency %g)"
+          % (label, E, W, " (x1.8 surface-burst reflection)" if args.surface else "", args.tnt_energy, eff))
+    if W <= 0:
+        raise NativeFoamError("the energy is not positive: no blast wave")
+    w13 = W ** (1.0 / 3.0)
+    print("\nside-on overpressure of a TNT free-air burst (Kinney-Graham fit, Z = R / W^(1/3), W^(1/3) = %.4g kg^(1/3))" % w13)
+    print("%12s %12s %12s" % ("p_s [kPa]", "Z [m/kg^1/3]", "R [m]"))
+    for kpa in args.overpressure:
+        try:
+            Z = HZ.scaled_distance_for(kpa * 1e3 / HZ.P_ATM)
+            print("%12g %12.3f %12.4g" % (kpa, Z, Z * w13))
+        except NativeFoamError as e:
+            print("%12g   %s" % (kpa, e))
+    print("\nscaled distances used by the massTransfer BLEVE script")
+    for name, Z in (("glass breakage", 14.5), ("eardrum damage", 3.7), ("lung injury", 2.8)):
+        print("  %-15s Z = %-5g p_s = %7.2f kPa   R = %.4g m" % (name, Z, HZ.kinney_graham(Z) * HZ.P_ATM / 1e3, Z * w13))
+    for R in args.distance:
+        Z = R / w13
+        print("  at R = %g m: Z = %.3f, p_s = %.4g kPa" % (R, Z, HZ.kinney_graham(Z) * HZ.P_ATM / 1e3))
+    return W
+
+
+def cmd_blast(args):
+    gamma = args.gamma
+    sym = args.symmetry
+    if args.energy is None and not (args.vessel_p and args.vessel_v) and args.tnt_mass is None:
+        raise NativeFoamError("give --energy J, --tnt-mass kg or --vessel-p Pa --vessel-v m3")
+    r_v = None
+    if args.vessel_p and args.vessel_v:
+        E = HZ.brode_energy(args.vessel_p, args.vessel_v, gamma)
+        r_v = HZ.sphere_radius(args.vessel_v)
+        label = "of the burst vessel (Brode, p = %.4g Pa, V = %.4g m3, gamma = %g)" % (args.vessel_p, args.vessel_v, gamma)
+        eff = args.efficiency
+    elif args.tnt_mass is not None:
+        E = args.tnt_mass * args.tnt_energy
+        label = "of %.4g kg TNT" % args.tnt_mass
+        eff = 1.0
+    else:
+        E = args.energy
+        label = "given"
+        eff = args.efficiency
+    _blast_report(E, eff, args, label)
+    print("\nCFD initial condition (a hot sphere in the octant/sector of the domain: blast3d style)")
+    r = args.radius or r_v
+    if r is None:
+        print("  give --radius m (the radius of the hot sphere in the mesh) or --vessel-p/--vessel-v")
+        return 0
+    T0 = args.T if args.T else 300.0
+    print("  sphere radius %.4g m, volume %.4g m3; 1/%g of the sphere in the domain -> energy in the domain %.4g J"
+          % (r, HZ.sphere_volume(r), sym, E / sym))
+    if args.vessel_p and args.vessel_v and not args.radius:
+        p_s, T_s = args.vessel_p, T0
+        print("  the vessel gas itself: p = %.5g Pa (%.1f x p0) at the vessel temperature T = %g K (--T)" % (p_s, p_s / HZ.P_ATM, T_s))
+    else:
+        p_s = HZ.hot_sphere_pressure(E, r, gamma)
+        T_s = T0 * p_s / HZ.P_ATM
+        print("  energy as a uniform pressure rise: p = %.5g Pa (%.1f x p0); heated at constant (ambient) density from T0 = %g K: T = %.1f K"
+              % (p_s, p_s / HZ.P_ATM, T0, T_s))
+        if T_s > 6000.0:
+            print("  WARNING: T is above the 6000 K limit of the thermodynamic data; use a larger --radius (or less energy)")
+    print("  case.py:  regions = [dict(shape=\"sphere\", center=(0, 0, 0), radius=%.5g, p=%.6g, T=%.1f)]" % (r, p_s, T_s))
+    print("  (gamma = %g is yours to choose; for a combustion kernel use the real mixture's gamma from `calc mixture`)" % gamma)
+    return 0
+
+
+def cmd_bleve(args):
+    d = dict(HZ.BLEVE_FLUIDS.get(args.fluid, {})) if args.fluid else {}
+    if args.fluid and args.fluid not in HZ.BLEVE_FLUIDS:
+        raise NativeFoamError("--fluid: %s" % " or ".join(sorted(HZ.BLEVE_FLUIDS)))
+    for key, val in (("Tb_C", args.Tb), ("Tc_C", args.Tc), ("cp", args.cp), ("h_fg", args.hfg),
+                     ("T_rupt_C", args.Trupt), ("eta", args.efficiency)):
+        if val is not None:
+            d[key] = val
+    need = ("Tb_C", "Tc_C", "cp", "h_fg", "T_rupt_C")
+    miss = [k for k in need if k not in d]
+    if args.mass is None or miss:
+        raise NativeFoamError("give --mass kg and --fluid propane|gasoline, or all of --Tb --Tc --cp --hfg --Trupt "
+                              "(missing: %s)" % (", ".join(["mass"] * (args.mass is None) + miss)))
+    m = args.mass
+    eta = d.get("eta", 0.25)
+    dT = d["T_rupt_C"] - d["Tb_C"]
+    slt = HZ.superheat_limit_temperature(d["Tc_C"] + 273.15) - 273.15
+    f = HZ.flash_fraction(d["cp"], dT, d["h_fg"])
+    E = m * d["cp"] * dT * 1e3
+    print("BLEVE of %.4g kg (T_boil %g C, T_crit %g C, cp %g kJ/kg/K, h_fg %g kJ/kg, rupture at %g C)"
+          % (m, d["Tb_C"], d["Tc_C"], d["cp"], d["h_fg"], d["T_rupt_C"]))
+    print("  superheat limit temperature (0.895 Tc) : %.1f C   rupture temperature is %s"
+          % (slt, "above it (a BLEVE is possible)" if d["T_rupt_C"] >= slt else "below it"))
+    print("  flash fraction f = cp dT / h_fg        : %.3f   flashed mass %.4g kg   (an overestimate for mixtures)" % (f, f * m))
+    print("  superheat energy m cp dT               : %.4g kJ;  blast fraction %g -> blast energy %.4g kJ" % (E / 1e3, eta, eta * E / 1e3))
+    mf = f * m
+    print("  fireball (flashed mass %.4g kg)        : D = %.3g m (5.8 m^1/3);  duration %.3g s (Roberts 0.45 m^1/3) to %.3g s (massTransfer 0.9 m^1/4)"
+          % (mf, HZ.fireball_diameter(mf), HZ.fireball_duration_roberts(mf), HZ.fireball_duration_massTransfer(mf)))
+    ant = tuple(args.antoine) if args.antoine else d.get("antoine")
+    if args.prupt and ant:
+        print("  rupture temperature at %g bar (Antoine) : %.1f C" % (args.prupt, HZ.antoine_temperature(args.prupt, *ant) - 273.15))
+    if args.alpha and args.beta and args.dT_heat:
+        dP = HZ.hydraulic_pressure_rise(args.alpha, args.beta, args.dT_heat)
+        print("  liquid-full vessel heated by %g K       : hydraulic pressure rise %.4g MPa (%.0f bar), beta in 1/MPa"
+              % (args.dT_heat, dP, dP * 10.0))
+    print()
+    args.efficiency = 1.0
+    _blast_report(eta * E, 1.0, args, "of the blast fraction")
+    return 0
+
+
+def cmd_mixing(args):
+    if not args.length:
+        raise NativeFoamError("mixing needs --length (column height in m)")
+    L, D, nu = args.length, args.diffusivity, args.viscosity
+    T = args.T if args.T else 298.15
+    p = args.p if args.p else HZ.P_ATM
+    c_air = p / (8.314462618 * T)
+    rho = args.rho_air
+    Gr = HZ.grashof(9.81, args.d_rho, L, rho, nu)
+    Sc = nu / D
+    buoyant = args.d_rho > 0
+    Sh = HZ.sherwood_buoyant_plume(Gr * Sc) if buoyant else 1.0
+    h_m = Sh * D / L
+    print("column height %g m, D = %g m2/s, nu = %g m2/s, air %.4g mol/m3 at %g K, %g Pa" % (L, D, nu, c_air, T, p))
+    print("  Gr = %.3e, Sc = %.3f, Gr*Sc = %.3e" % (Gr, Sc, Gr * Sc))
+    print("  Sh = %.3g (%s), h_m = %.3e m/s" % (Sh, "buoyant: 0.59 (Gr Sc)^1/4" if buoyant else "stabilising or neutral: pure diffusion", h_m))
+    print("  diffusion time L^2/D = %.4g s (%.3g h);  convective time L/h_m = %.4g s (%.3g min)"
+          % (L * L / D, L * L / D / 3600.0, L / h_m, L / h_m / 60.0))
+    if args.x0 is None:
+        return 0
+    c0 = args.x0 * c_air / (1.0 - args.x0)
+    zs = [L * i / args.points for i in range(args.points + 1)]
+    times = args.times or [0.0, L * L / D / 10.0, L * L / D / 3.0, L * L / D]
+    lel, uel = args.lel, args.uel
+    print("\ndiffusion from a uniform initial %.3g vol%% (bottom closed, top open, exact series solution)" % (100 * args.x0))
+    head = "%8s" % "z [m]" + "".join("%12s" % ("t=%.4gs" % t) for t in times)
+    print(head)
+    prof = {}
+    for t in times:
+        prof[t] = [HZ.volume_percent(max(HZ.diffusion_profile(z, t, L, D, c0), 0.0), c_air) for z in zs]
+    for i, z in enumerate(zs):
+        print("%8.4g" % z + "".join("%12.4g" % prof[t][i] for t in times))
+    if lel is not None and uel is not None:
+        print("\nflammable span (LEL %g vol%%, UEL %g vol%%)" % (lel, uel))
+        for t in times:
+            sp = HZ.flammable_span(zs, prof[t], lel, uel)
+            print("  t = %-10.4g %s" % (t, ("z = %.4g to %.4g m" % sp) if sp else "none"))
+    if args.emit_regions:
+        t = args.emit_regions
+        vols = [HZ.volume_percent(max(HZ.diffusion_profile(0.5 * (zs[i] + zs[i + 1]), t, L, D, c0), 0.0), c_air)
+                for i in range(len(zs) - 1)]
+        print("\n# case.py regions for the column at t = %g s: tube axis x = z, composition = %s in air (O2 0.21, N2 0.79)"
+              % (t, args.gas))
+        print("regions = [")
+        for i, v in enumerate(vols):
+            x = min(max(v / 100.0, 0.0), 0.999)
+            comp = "dict(%s=%.5g, O2=%.5g, N2=%.5g)" % (args.gas, x, 0.21 * (1 - x), 0.79 * (1 - x))
+            hi = "%.5g" % (L * 1.01 if i == len(vols) - 1 else zs[i + 1])
+            print("    dict(shape=\"box\", min=(%.5g, -1, -1), max=(%s, 1, 1), composition=%s)," % (zs[i], hi, comp))
+        print("]")
+    return 0
+
+
 def cj_speed_of_case(case, tname, cell):
     """D_CJ of the mixture in one cell of a *result* directory (used by 'post front --cj')."""
     s = Setup()
@@ -281,7 +497,8 @@ def cj_speed_of_case(case, tname, cell):
 def build_parser():
     ap = argparse.ArgumentParser(prog="nativefoam calc", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["mixture", "equilibrium", "cj", "znd", "ignition", "budget"])
+    ap.add_argument("what", choices=["mixture", "equilibrium", "cj", "znd", "ignition", "budget",
+                                     "cellsize", "blast", "bleve", "mixing"])
     ap.add_argument("case", nargs="?", help="case directory or case.py")
     ap.add_argument("--mechanism", help="built-in mechanism name (without a CASE)")
     ap.add_argument("--species", help="comma list: use this sub-mechanism")
@@ -293,6 +510,49 @@ def build_parser():
     ap.add_argument("--overdrive", type=float, default=1.0, help="znd: D / D_CJ (default 1)")
     ap.add_argument("--tmax", type=float, default=0.1, help="ignition: longest time [s]")
     ap.add_argument("--csv", help="znd: write the profile to this file")
+    g = ap.add_argument_group("cellsize")
+    g.add_argument("--factor", type=float, default=29.0, help="lambda = factor * induction length (default 29)")
+    g.add_argument("--cells-per-induction", type=float, default=20.0, help="target cells per induction length (default 20)")
+    g.add_argument("--diameter", type=float, help="tube diameter / channel width [m]: cell count and d/lambda")
+    g.add_argument("--length", type=float, help="cellsize: tube length [m]; mixing: column height [m]")
+    g = ap.add_argument_group("blast / bleve")
+    g.add_argument("--energy", type=float, help="blast: released energy [J]")
+    g.add_argument("--tnt-mass", type=float, help="blast: TNT mass [kg]")
+    g.add_argument("--tnt-energy", type=float, default=HZ.E_TNT, help="J per kg TNT (default 4.6e6)")
+    g.add_argument("--efficiency", type=float, default=None, help="fraction of the energy that becomes blast (default 1; BLEVE: fluid value)")
+    g.add_argument("--vessel-p", type=float, help="blast: absolute pressure of a bursting gas vessel [Pa]")
+    g.add_argument("--vessel-v", type=float, help="blast: vessel volume [m3]")
+    g.add_argument("--gamma", type=float, default=1.4, help="blast: gas gamma for the Brode energy / hot sphere (default 1.4)")
+    g.add_argument("--radius", type=float, help="blast: radius of the hot sphere in the CFD mesh [m]")
+    g.add_argument("--symmetry", type=float, default=1.0, help="blast: 1/this of the sphere is in the domain (8 = octant)")
+    g.add_argument("--surface", action="store_true", help="blast: surface burst (W x 1.8)")
+    g.add_argument("--overpressure", type=lambda t: [float(v) for v in t.split(",")], default=[5, 10, 20, 35, 70, 100],
+                   help="blast: overpressures [kPa], comma list")
+    g.add_argument("--distance", type=lambda t: [float(v) for v in t.split(",")], default=[], help="blast: distances [m], comma list")
+    g.add_argument("--fluid", help="bleve: propane or gasoline (property values of the massTransfer script)")
+    g.add_argument("--mass", type=float, help="bleve: liquid mass [kg]")
+    g.add_argument("--Tb", type=float, help="bleve: boiling point [C]")
+    g.add_argument("--Tc", type=float, help="bleve: critical temperature [C]")
+    g.add_argument("--cp", type=float, help="bleve: liquid cp [kJ/kg/K]")
+    g.add_argument("--hfg", type=float, help="bleve: heat of vaporisation [kJ/kg]")
+    g.add_argument("--Trupt", type=float, help="bleve: rupture temperature [C]")
+    g.add_argument("--antoine", type=lambda t: [float(v) for v in t.split(",")], help="bleve: Antoine A,B,C (P in bar, T in K)")
+    g.add_argument("--prupt", type=float, help="bleve: rupture pressure [bar] -> rupture temperature")
+    g.add_argument("--alpha", type=float, help="bleve: thermal expansion [1/K] (hydraulic pressure rise)")
+    g.add_argument("--beta", type=float, help="bleve: compressibility [1/MPa]")
+    g.add_argument("--dT-heat", type=float, help="bleve: heating of the liquid-full vessel [K]")
+    g = ap.add_argument_group("mixing")
+    g.add_argument("--diffusivity", type=float, default=2.2e-5, help="mixing: molecular diffusivity [m2/s] (default 2.2e-5)")
+    g.add_argument("--viscosity", type=float, default=1.56e-5, help="mixing: kinematic viscosity of air [m2/s]")
+    g.add_argument("--rho-air", type=float, default=1.18, help="mixing: air density [kg/m3]")
+    g.add_argument("--d-rho", type=float, default=0.0, help="mixing: density difference of the gas vs air, > 0 = buoyant [kg/m3]")
+    g.add_argument("--x0", type=float, help="mixing: initial uniform mole fraction of the released gas in the column (0..1)")
+    g.add_argument("--times", type=lambda t: [float(v) for v in t.split(",")], help="mixing: times [s], comma list")
+    g.add_argument("--points", type=int, default=10, help="mixing: profile intervals (default 10)")
+    g.add_argument("--lel", type=float, help="mixing: lower explosive limit [vol%]")
+    g.add_argument("--uel", type=float, help="mixing: upper explosive limit [vol%]")
+    g.add_argument("--emit-regions", type=float, metavar="T", help="mixing: print case.py regions for the column at time T [s]")
+    g.add_argument("--gas", default="H2", help="mixing: species name of the released gas in --emit-regions (default H2)")
     return ap
 
 
@@ -308,9 +568,15 @@ def main(argv=None):
                 args.T = float(args.T)
         else:
             args.T = None
+        if args.what in ("blast", "bleve", "mixing"):
+            if args.what == "blast":
+                if args.efficiency is None:
+                    args.efficiency = 1.0
+                return cmd_blast(args)
+            return cmd_bleve(args) if args.what == "bleve" else cmd_mixing(args)
         s = setup(args)
         fn = {"mixture": cmd_mixture, "equilibrium": cmd_equilibrium, "cj": cmd_cj, "znd": cmd_znd,
-              "ignition": cmd_ignition, "budget": cmd_budget}[args.what]
+              "ignition": cmd_ignition, "budget": cmd_budget, "cellsize": cmd_cellsize}[args.what]
         return fn(s, args)
     except (NativeFoamError, ValueError) as e:
         sys.stderr.write("nativefoam calc: error: %s\n" % e)

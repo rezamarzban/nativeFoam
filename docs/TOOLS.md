@@ -20,6 +20,12 @@ Overrides for any case: `--T`, `--p`, `--composition H2:2,O2:1,N2:3.76`, `--spec
 | `znd [--overdrive f] [--csv file]` | induction length (max d xi/dx), xi = 0.1/0.5/0.9 lengths and times; **cells per induction length of your mesh with a verdict**, and the h needed for 20 cells |
 | `ignition --T 900,1000,1200` | constant-pressure autoignition delay (time of max dT/dt) |
 | `budget` | estimated dt (Courant limit with the fastest signal speed), number of steps, cell-updates, outputs |
+| `cellsize [--factor A] [--diameter D --length L]` | **detonation cell size** lambda = A x induction length (default A = 29, with A = 10 and 50 for the spread); tube criteria d_c ~ 13 lambda, single-head spin d ~ lambda/pi, DDT size L >= 7 lambda; mesh h for `--cells-per-induction` (default 20), cells per lambda, and the **cell count** of a channel/tube of the given size |
+| `blast` | TNT equivalent of `--energy`, `--tnt-mass` or a burst vessel (`--vessel-p`, `--vessel-v`, Brode energy); distances for given overpressures (`--overpressure 5,10,..` kPa) or overpressure at `--distance`; with `--radius` (or a vessel) the **hot-sphere initial state** for a `blast3d`-style case (`--symmetry 8` for an octant) |
+| `bleve` | superheat limit (0.895 Tc), flash fraction, superheat and blast energy, fireball size and duration, rupture temperature (Antoine), hydraulic pressure rise; `--fluid propane\|gasoline` or your own `--mass --Tb --Tc --cp --hfg --Trupt` |
+| `mixing --length L [--x0 f]` | Gr, Sc, Sh, diffusion and convective mixing times of a gas release in a column; with `--x0` the diffusion profile at `--times`, the flammable span between `--lel` and `--uel`, and `--emit-regions T` prints layered `regions` (composition per box) for a stratified `case.py` |
+
+`blast`, `bleve` and `mixing` need no case or mechanism; `cellsize` is `znd` plus the formulas of `nativefoam/hazard.py`.
 
 Method notes: equilibrium by element-potential Newton iteration (T >= 400 K); CJ = minimum of the equilibrium
 Hugoniot speed; ZND = steady 1-D conservation equations with the species ODEs integrated by a linearly implicit
@@ -29,6 +35,26 @@ resolved structure, < 5 is demonstration quality. Reference check: stoichiometri
 D_CJ = 1977.6 m/s, p_CJ = 15.6 atm, T_CJ = 2967 K, T_flame = 2389 K (literature with NOx: ~1.97 km/s, 15.6 atm, ~2950 K);
 the unit tests check these ranges and the internal consistency (detailed balance, element conservation,
 Rankine-Hugoniot relations). They were not compared with CEA; for `GRI30` equilibrium temperatures and ignition delays were compared with Cantera (agreement within 2 K in equilibrium temperature and 1.2 % in ignition delay, `docs/GRI30.md`).
+
+### Notes on cellsize, blast, bleve, mixing
+These are closed-form engineering estimates (`nativefoam/hazard.py`), taken from the `massTransfer` and `RedFluid` notes
+and from the open literature, **for planning a simulation, not for safety design**.
+* **Cell size.** lambda = A Delta_i with the ZND induction length of `znd`; A is empirical and differs between mixtures
+  (the output shows A = 10, your value, and 50). For stoichiometric H2-air at 1 atm the default gives about 6 mm, while measured
+  cells are of the order of 10 mm: the estimate is good to a factor of two at best, so prefer a measured value when you have one.
+  d_c ~ 13 lambda (Mitrofanov and Soloukhin; Lee) and L >= 7 lambda (the Dorofeev-type DDT criterion quoted in the RedFluid notes) are rules of thumb.
+* **Blast.** Overpressure vs scaled distance Z = R / W^(1/3) is the Kinney-Graham fit for a TNT free-air burst
+  (`--surface` multiplies W by 1.8); E_TNT defaults to 4.6 MJ/kg as in the `massTransfer` scripts (`--tnt-energy 4.184e6` for the other common value).
+  The vessel burst energy is Brode's (p1 - p0) V / (gamma - 1). The scaled distances of the scripts (glass 14.5, eardrum 3.7, lung 2.8)
+  give 6.3, 52.6 and 96 kPa with this fit. The hot sphere is a uniform-pressure kernel: it does not reproduce the near field of a real
+  vessel burst, and a kernel above 6000 K is flagged because the thermodynamic data end there.
+* **BLEVE.** Flash fraction cp dT / h_fg, fireball D = 5.8 m^(1/3) and the two published durations (Roberts 0.45 m^(1/3), and the script's 0.9 m^(1/4)) are shown side by side because they differ by up to a factor 2.
+  The property values of `--fluid propane|gasoline` are the illustrative ones of the script.
+* **Mixing.** The exact series solution of diffusion in a column with a closed bottom and an open top (it reproduces the finite-difference
+  solution of the acetylene script to 3 digits, unit test `test_diffusion_series_matches_finite_differences`); Sh = 0.59 (Gr Sc)^(1/4) for a buoyant gas, Sh = 1 otherwise.
+  Natural-convection correlations are order-of-magnitude.
+* **Not used from RedFluid:** the README's critical expansion ratio sigma* = e^x with x ~ 25 giving 3.7 is inconsistent (e^25 is about 7e10),
+  and the table of 49 stoichiometric fuel-air constants lists a lower heat release for propane than for methane; neither was turned into a tool.
 
 ## post: reading results
 | command | result |

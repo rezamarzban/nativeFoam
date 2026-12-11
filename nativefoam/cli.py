@@ -17,7 +17,7 @@ def build_parser():
         prog="nativefoam",
         description="Create OpenFOAM-8 input files (detonationFoam profile) from "
                     "one parameter file (case.py) and one Gmsh mesh.",
-        epilog="Other tools:  nativefoam calc ...   (mixture, equilibrium, cj, znd, ignition, budget)\n"
+        epilog="Other tools:  nativefoam calc ...   (mixture, equilibrium, cj, znd, ignition, budget, cellsize, blast, bleve, mixing)\n"
                "              nativefoam post ...   (info, history, front, probe, profile, integrals, csv)\n"
                "              nativefoam gif ...    (animated GIF of a field)",
         formatter_class=argparse.RawDescriptionHelpFormatter)

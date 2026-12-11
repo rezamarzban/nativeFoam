@@ -216,6 +216,122 @@ class CalcCli(unittest.TestCase):
             self.assertEqual(rc, 2, argv)
 
 
+class HazardFormulas(unittest.TestCase):
+    """nativefoam.hazard: closed forms checked against known values and independent solutions."""
+
+    def test_kinney_graham_is_monotonic_and_matches_the_script_thresholds(self):
+        from nativefoam import hazard as H
+        zs = [0.1, 0.5, 1, 2, 3.7, 10, 14.5, 30]
+        ps = [H.kinney_graham(z) for z in zs]
+        self.assertTrue(all(a > b for a, b in zip(ps, ps[1:])))
+        # massTransfer's scaled distances: glass breakage ~ 6 kPa, eardrum ~ 50 kPa, lung ~ 100 kPa
+        self.assertAlmostEqual(H.kinney_graham(14.5) * H.P_ATM / 1e3, 6.3, delta=0.3)
+        self.assertAlmostEqual(H.kinney_graham(3.7) * H.P_ATM / 1e3, 52.6, delta=1.0)
+        self.assertAlmostEqual(H.kinney_graham(2.8) * H.P_ATM / 1e3, 96.0, delta=2.0)
+
+    def test_scaled_distance_inverts_the_fit(self):
+        from nativefoam import hazard as H
+        for ratio in (0.03, 0.1, 0.5, 2.0):
+            self.assertAlmostEqual(H.kinney_graham(H.scaled_distance_for(ratio)), ratio, delta=1e-6 * ratio)
+        with self.assertRaises(NativeFoamError):
+            H.scaled_distance_for(1e-9)
+
+    def test_brode_energy_and_sphere(self):
+        from nativefoam import hazard as H
+        E = H.brode_energy(1e7, 1.0, 1.4)
+        self.assertAlmostEqual(E, (1e7 - H.P_ATM) / 0.4, delta=1.0)
+        self.assertAlmostEqual(H.sphere_volume(H.sphere_radius(2.5)), 2.5, places=12)
+        r = 0.4
+        p = H.hot_sphere_pressure(E, r, 1.4)           # energy conserved: (p - p0) V / (gamma - 1) = E
+        self.assertAlmostEqual((p - H.P_ATM) * H.sphere_volume(r) / 0.4, E, delta=1e-6 * E)
+
+    def test_bleve_numbers_of_the_propane_script(self):
+        from nativefoam import hazard as H
+        f = H.flash_fraction(2.5, 80 + 42, 375.0)
+        self.assertAlmostEqual(f, 0.8133, places=3)
+        self.assertAlmostEqual(H.superheat_limit_temperature(96.7 + 273.15) - 273.15, 57.87, places=1)
+        self.assertAlmostEqual(H.hydraulic_pressure_rise(0.0025, 0.0015, 50), 83.33, places=1)
+        self.assertAlmostEqual(H.antoine_temperature(30, 4.53678, 1149.36, 24.906) - 273.15, 77.6, delta=0.1)
+        self.assertEqual(H.flash_fraction(2.5, 500, 100), 1.0)
+
+    def test_diffusion_series_matches_finite_differences(self):
+        from nativefoam import hazard as H
+        L, D, n = 2.0, 2.2e-5, 81
+        z = [L * i / (n - 1) for i in range(n)]
+        dz = z[1] - z[0]
+        dt = 0.2 * dz * dz / D
+        c, t = [1.0] * n, 0.0
+        while t < 12000.0:
+            new = c[:]
+            new[0] = c[0] + D * dt / dz ** 2 * 2 * (c[1] - c[0])
+            for i in range(1, n - 1):
+                new[i] = c[i] + D * dt / dz ** 2 * (c[i + 1] - 2 * c[i] + c[i - 1])
+            new[-1] = 0.0
+            c, t = new, t + dt
+        for i in (0, 20, 40, 60):
+            self.assertAlmostEqual(c[i], H.diffusion_profile(z[i], t, L, D, 1.0), delta=2e-3)
+        self.assertEqual(H.diffusion_profile(1.0, 0.0, L, D, 3.0), 3.0)
+
+    def test_shrinking_core_and_flammable_span(self):
+        from nativefoam import hazard as H
+        self.assertEqual(H.shrinking_core_moles(2.0, 40.0, 0.0), 0.0)
+        self.assertEqual(H.shrinking_core_moles(2.0, 40.0, 50.0), 2.0)
+        self.assertAlmostEqual(H.shrinking_core_moles(2.0, 40.0, 20.0), 2.0 * (1 - 0.125))
+        self.assertEqual(H.flammable_span([0, 1, 2, 3], [5, 4, 2, 0.5], 2.5, 80), (0, 1))
+        self.assertIsNone(H.flammable_span([0, 1], [1, 0.5], 2.5, 80))
+
+
+class HazardCli(unittest.TestCase):
+    def test_blast_vessel_and_energy(self):
+        rc, out = quiet(calc.main, ["blast", "--vessel-p", "1e7", "--vessel-v", "1", "--symmetry", "8"])
+        self.assertEqual(rc, 0)
+        self.assertIn("TNT equivalent W = 5.38 kg", out)
+        self.assertIn("glass breakage", out)
+        self.assertIn('regions = [dict(shape="sphere"', out)
+        rc, out = quiet(calc.main, ["blast", "--tnt-mass", "1", "--distance", "10"])
+        self.assertEqual(rc, 0)
+        self.assertIn("at R = 10 m", out)
+        rc, out = quiet(calc.main, ["blast", "--energy", "5e6", "--radius", "0.05"])
+        self.assertIn("WARNING", out)                      # 5 MJ in a 5 cm sphere exceeds the thermo range
+
+    def test_bleve_propane_matches_the_script(self):
+        rc, out = quiet(calc.main, ["bleve", "--fluid", "propane", "--mass", "10", "--prupt", "30",
+                                    "--alpha", "0.0025", "--beta", "0.0015", "--dT-heat", "50"])
+        self.assertEqual(rc, 0)
+        self.assertIn("0.813", out)
+        self.assertIn("762.5 kJ", out)                     # blast energy of the script
+        self.assertIn("W = 0.1658 kg", out)                # TNT equivalent of the script
+        self.assertIn("77.6 C", out)
+        self.assertIn("83.33 MPa", out)
+
+    def test_mixing_dimensionless_numbers_and_profile(self):
+        rc, out = quiet(calc.main, ["mixing", "--length", "2", "--d-rho", "0.5", "--x0", "0.0428", "--times", "0,3600",
+                                    "--lel", "2.5", "--uel", "80", "--emit-regions", "3600", "--gas", "C2H2"])
+        self.assertEqual(rc, 0)
+        self.assertIn("Sc = 0.709", out)
+        self.assertIn("flammable span", out)
+        self.assertIn("composition=dict(C2H2=", out)
+        self.assertEqual(out.count("dict(shape=\"box\""), 10)
+        self.assertIn("max=(2.02, 1, 1)", out)             # the last layer reaches past the tube end
+
+    def test_cellsize_of_tube1d(self):
+        rc, out = quiet(calc.main, ["cellsize", os.path.join(EXAMPLES, "tube1d"), "--diameter", "0.05", "--length", "1"])
+        self.assertEqual(rc, 0)
+        self.assertIn("lambda = A * Delta_i", out)
+        self.assertIn("d_c ~ 13 lambda", out)
+        self.assertIn("cells per induction length", out)
+        self.assertIn("cells in 2-D", out)
+        rc, out = quiet(calc.main, ["cellsize", os.path.join(EXAMPLES, "tube1d"), "--factor", "20"])
+        self.assertIn("A = 20", out)
+
+    def test_errors(self):
+        for argv in (["blast"], ["bleve"], ["bleve", "--fluid", "water", "--mass", "1"], ["mixing"], ["cellsize"]):
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                rc = calc.main(argv)
+            self.assertEqual(rc, 2, argv)
+
+
 class SyntheticCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
