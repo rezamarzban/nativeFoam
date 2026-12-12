@@ -67,7 +67,8 @@ extruded to one cell with an `empty` front/back patch).
 nativefoam calc cj mycase        # D_CJ, CJ/von Neumann states   (also: mixture equilibrium znd ignition budget)
 nativefoam calc cellsize mycase  # detonation cell size estimate, d_c ~ 13 lambda, DDT size, mesh h and cell count
 nativefoam calc blast --vessel-p 1e7 --vessel-v 1 --symmetry 8   # TNT equivalent, p_s(R), blast3d-style hot sphere
-                                 # (also: calc bleve, calc mixing: no mechanism needed)
+                                 # (also: calc bleve, calc mixing, calc vce: no mechanism needed)
+nativefoam calc flammability mycase   # LEL / UEL of the case's mixture (Le Chatelier), T and p corrections; cellsize also gives the Gavrikov cell size
 nativefoam calc znd mycase       # reaction-zone length and 'cells per induction length' of YOUR mesh
 nativefoam post front mycase/foam --cj   # measured front speed / D_CJ   (also: info history probe profile integrals csv)
 nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map, 3-D slice)

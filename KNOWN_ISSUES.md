@@ -89,3 +89,8 @@
 26. **Detonation formation is not shown.** The drivers of the hydrocarbon examples (20 cells at 90 atm / 2000 K) are the ones of the hydrogen examples; for methane-air, with a
     14 mm induction length, they may produce a decaying shock-flame complex instead of a detonation. The CJ/ZND numbers in the READMEs are idealised values.
 27. **Slow calculators with many species.** `calc ignition` with the 53-species set takes about 4 minutes per temperature (pure Python); use `species=[...]`.
+28. **The Gavrikov cell size is an estimate, with the mechanism's weaknesses.** `calc cellsize` follows the published correlation but takes the induction times from the ZND
+   structure and the CJ state from `calc cj`; it follows measured cells of H2-, CH4- and C3H8-air, and is a factor 2-5 off for the acetylene and ethylene mixtures of `GRI30`
+   (table in `docs/TOOLS.md`). It adds the ZND of an overdriven wave (2-3 minutes with 32 species); `--no-gavrikov` skips it.
+29. **Flammability limits are handbook values with linear corrections.** `calc flammability` knows nine fuels; the temperature rule is linear (moderate changes), the UEL pressure
+   rule is a hydrocarbon correlation, and mixtures with an oxidiser other than air are only flagged, not computed.

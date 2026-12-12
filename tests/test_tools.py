@@ -648,3 +648,137 @@ class CiPostprocess(unittest.TestCase):
         finally:
             shutil.rmtree(d)
 
+
+
+class CellSizeGavrikov(unittest.TestCase):
+    """nativefoam.cellsize: the correlation of Gavrikov et al. (2000) and the ZND quantities it needs."""
+
+    def test_correlation_value(self):
+        from nativefoam import cellsize as CS
+        # independent evaluation of the published formula at X = Ea/(R T_ps) = 5, Y = T_vN/T_0 = 5
+        ratio, X, Y = CS.gavrikov_ratio(5.0 * 2000.0, 2000.0, 1500.0, 300.0)
+        self.assertEqual((X, Y), (5.0, 5.0))
+        self.assertAlmostEqual(ratio, 15.4201, places=3)
+        with self.assertRaises(NativeFoamError):
+            CS.gavrikov_ratio(-1.0, 2000.0, 1500.0, 300.0)
+
+    def test_mach_length_interpolates_the_075_point(self):
+        from nativefoam import cellsize as CS
+
+        class Th(object):
+            def sound_speed(self, T, Y):
+                return 500.0
+
+        class Z(object):
+            profile = {"x": [0.0, 1.0, 2.0, 3.0], "w": [250.0, 300.0, 400.0, 480.0], "T": [1] * 4, "Y": [0] * 4}
+        # M = 0.5, 0.6, 0.8, 0.96: M = 0.75 lies between x = 1 (0.6) and x = 2 (0.8), at 0.75 of the way
+        self.assertAlmostEqual(CS.mach_length(Z(), Th(), 0.75), 1.75, places=12)
+        self.assertIsNone(CS.mach_length(Z(), Th(), 0.99))
+
+    def test_initiation_energy_and_channel_width(self):
+        from nativefoam import cellsize as CS
+        self.assertAlmostEqual(CS.critical_initiation_energy(1.0, 2000.0, 0.01), 200.0 * 1.0 * 4e6 * 1e-6)
+        lo, hi = CS.critical_channel_width(0.01)
+        self.assertEqual((round(lo, 12), round(hi, 12)), (0.03, 0.06))
+
+    def test_h2_air_cli(self):
+        rc, out = quiet(calc.main, ["cellsize", "--mechanism", "NH3-33", "--species", ",".join(H2), "--composition", "H2:2,O2:1,N2:3.76"])
+        self.assertEqual(rc, 0)
+        self.assertIn("kinetic correlation of Gavrikov", out)
+        import re
+        lam = float(re.search(r"lambda = [0-9.]+ x delta = ([0-9.e-]+) m", out).group(1))
+        self.assertAlmostEqual(lam, 8.58e-3, delta=0.4e-3)       # about 10 mm measured for stoichiometric H2-air at 1 atm
+        self.assertIn("direct initiation energy E_c", out)
+        self.assertIn("critical channel width", out)
+        rc, out = quiet(calc.main, ["cellsize", "--mechanism", "NH3-33", "--species", ",".join(H2), "--composition", "H2:2,O2:1,N2:3.76",
+                                    "--no-gavrikov"])
+        self.assertNotIn("Gavrikov", out)
+        rc, out = quiet(calc.main, ["cellsize", "--mechanism", "NH3-33", "--species", ",".join(H2), "--composition", "H2:2,O2:1,N2:3.76",
+                                    "--use", "gavrikov"])
+        self.assertIn("<- used below", out.split("kinetic correlation")[1].split("size criteria")[0])
+
+
+class FlammabilityLimits(unittest.TestCase):
+    def test_le_chatelier_and_jones(self):
+        from nativefoam import flammability as FL
+        self.assertAlmostEqual(FL.le_chatelier({"H2": 0.5, "CH4": 0.5}, {"H2": 4.0, "CH4": 5.0}), 1.0 / (0.5 / 4 + 0.5 / 5), places=12)
+        self.assertAlmostEqual(FL.le_chatelier({"H2": 3.0}, {"H2": 4.0}), 4.0, places=12)       # one fuel: its own limit
+        cst = FL.stoichiometric_percent(2.0)                                                      # methane
+        self.assertAlmostEqual(cst, 100.0 / (1.0 + 2.0 / 0.21), places=9)
+        lo, hi = FL.jones_limits(cst)
+        self.assertAlmostEqual(lo / cst, 0.55)
+        self.assertAlmostEqual(hi / cst, 3.5)
+
+    def test_temperature_and_pressure_rules(self):
+        from nativefoam import flammability as FL
+        lo, hi = FL.limits_at_temperature(5.0, 15.0, 191.8, 200.0)       # methane at 200 C: LEL falls by 0.75 x 175 / 191.8 vol %
+        self.assertAlmostEqual(lo, 5.0 - 0.75 * 175.0 / 191.8, places=9)
+        self.assertAlmostEqual(hi, 15.0 + 0.75 * 175.0 / 191.8, places=9)
+        self.assertAlmostEqual(lo / 5.0, 1.0 - 7.9e-4 * 175.0, delta=0.01)   # Zabetakis: about -7.2e-4 to -7.8e-4 per K (relative)
+        self.assertEqual(FL.limits_at_temperature(5.0, 15.0, 191.8, 25.0), (5.0, 15.0))
+        self.assertAlmostEqual(FL.uel_at_pressure(15.0, 0.1), 15.0 + 20.6 * (math.log10(0.1) + 1.0))
+        self.assertAlmostEqual(FL.uel_at_pressure(15.0, 1.0), 35.6)
+
+    def test_heat_of_combustion_from_thermo_matches_handbook(self):
+        from nativefoam import flammability as FL
+        for fuel, kj in (("H2", 241.8), ("CH4", 802.3), ("C2H6", 1428.6), ("C3H8", 2043.1), ("C2H4", 1323.0), ("C2H2", 1256.9),
+                         ("CO", 283.0), ("NH3", 316.3)):
+            self.assertAlmostEqual(FL.heat_of_combustion(fuel)[0] / 1e3, kj, delta=0.005 * kj, msg=fuel)
+        with self.assertRaises(NativeFoamError):
+            FL.heat_of_combustion("XYZ")
+
+    def test_cli_inside_below_and_non_air(self):
+        sp = "H2,H,O,O2,OH,H2O,HO2,H2O2,C,CH,CH2,CH2S,CH3,CH4,CO,CO2,HCO,CH2O,CH2OH,CH3O,CH3OH,C2H,C2H2,C2H3,C2H4,C2H5,C2H6,HCCO,CH2CO,HCCOH,N2,AR"
+        base = ["flammability", "--mechanism", "GRI30", "--species", sp, "--composition"]
+        rc, out = quiet(calc.main, base + ["CH4:1,O2:2,N2:7.52"])
+        self.assertEqual(rc, 0)
+        self.assertIn("INSIDE the flammable range 5-15", out)
+        self.assertIn("phi = 1.000", out)
+        rc, out = quiet(calc.main, base + ["CH4:0.03,O2:0.2037,N2:0.7663"])             # 3 vol % methane in air
+        self.assertIn("below the LEL", out)
+        rc, out = quiet(calc.main, base + ["CH4:0.2,O2:0.8"])                           # methane in pure oxygen
+        self.assertIn("NOT air", out)
+        rc, out = quiet(calc.main, base + ["CH4:1,O2:2,N2:7.52", "--T", "473"])
+        self.assertIn("at T = 473 K", out)
+        rc, out = quiet(calc.main, base + ["N2:1,O2:0.25"])
+        self.assertEqual(rc, 2)
+
+    def test_mixing_uses_the_handbook_limits_of_a_named_gas(self):
+        rc, out = quiet(calc.main, ["mixing", "--length", "2", "--x0", "0.3", "--gas", "C2H2", "--times", "600"])
+        self.assertEqual(rc, 0)
+        self.assertIn("handbook limits of C2H2 in air: LEL 2.5, UEL 100", out)
+        rc, out = quiet(calc.main, ["mixing", "--length", "2", "--x0", "0.3", "--times", "600"])          # no --gas: no limits
+        self.assertNotIn("handbook limits", out)
+
+
+class VapourCloudModel(unittest.TestCase):
+    def test_discrete_model_matches_the_script(self):
+        from nativefoam import vce
+        rows = vce.feedback_steps(7.5, 0.09, 1.257)
+        self.assertEqual(len(rows), 12)
+        self.assertAlmostEqual(rows[0][1], 0.49, places=2)
+        self.assertAlmostEqual(rows[10][2], 3.99, delta=0.01)
+        self.assertAlmostEqual(rows[-1][1], 8.57, delta=0.02)
+        self.assertAlmostEqual(rows[-1][2], 7.60, delta=0.02)
+        with self.assertRaises(NativeFoamError):
+            vce.feedback_steps(7.5, 0.09, 0.9)
+
+    def test_continuous_model_and_plume(self):
+        from nativefoam import vce
+        t, rows = vce.continuous_model(7.5, 0.09)
+        self.assertAlmostEqual(t, 3.5, places=6)
+        self.assertAlmostEqual(rows[-1][1], 6.018, places=3)
+        self.assertAlmostEqual(rows[-1][2], 7.5, places=9)
+        r, u, g = vce.plume(1.0)
+        self.assertAlmostEqual((round(r, 2), round(u, 2), round(g, 3)), (0.12, 6.82, 0.621))
+        r, u, g = vce.plume(10.0)
+        self.assertAlmostEqual((round(r, 2), round(u, 2), round(g, 3)), (1.2, 3.17, 0.013))
+
+    def test_cli(self):
+        rc, out = quiet(calc.main, ["vce"])
+        self.assertEqual(rc, 0)
+        self.assertIn("total time 3.5 s", out)
+        self.assertIn("z =     1 m: radius 0.12 m, velocity 6.82 m/s", out)
+        rc, out = quiet(calc.main, ["vce", "--M-total", "20", "--M0", "0.2", "--growth-factor", "1.3", "--z", "2"])
+        self.assertEqual(rc, 0)
+        self.assertIn("vapour plume", out)

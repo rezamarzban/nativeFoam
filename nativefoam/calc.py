@@ -10,6 +10,8 @@
     nativefoam calc blast                 TNT equivalence, overpressure vs distance, bursting-sphere initial state
     nativefoam calc bleve                 flash fraction, superheat energy, fireball and blast of a BLEVE
     nativefoam calc mixing                gas release in a column: Gr, Sc, Sh, mixing times, vol% profiles, flammable span
+    nativefoam calc flammability [CASE]   LEL / UEL of the mixture (Le Chatelier), Jones estimate, temperature / pressure corrections
+    nativefoam calc vce                   vapour-cloud burn-up: explosion feedback model, continuous model, buoyant plume
 
 CASE: directory with case.py (or the file).  Without CASE give --mechanism and --composition.
 Overrides: --T, --p, --composition H2:2,O2:1,N2:3.76, --species N2,H2,O2,..., --mechanism NAME.
@@ -29,6 +31,9 @@ from . import kinetics as K
 from . import detonation as DT
 from . import reactor as RX
 from . import hazard as HZ
+from . import cellsize as CS
+from . import flammability as FL
+from . import vce as VC
 
 
 class Setup(object):
@@ -286,18 +291,47 @@ def cmd_cellsize(s, args):
     print("ZND at D_CJ = %.1f m/s: induction length Delta_i = %s, half-reaction length %s"
           % (cj.D, _fmt_len(z.x_ind), _fmt_len(z.x50) if z.x50 else "not reached"))
     print("\ndetonation cell size  lambda = A * Delta_i  (empirical, mixture dependent)")
-    print("  A = %-5g lambda = %s   <- used below" % (A, _fmt_len(cell)))
+    print("  A = %-5g lambda = %s%s" % (A, _fmt_len(cell), "   <- used below" if args.use == "factor" else ""))
     for a in (10.0, 50.0):
         if a != A:
             print("  A = %-5g lambda = %s" % (a, _fmt_len(a * z.x_ind)))
     print("  The factor A varies strongly between mixtures: treat lambda as an order of magnitude and check it")
     print("  against measured cell sizes of your mixture (e.g. the Caltech detonation database) when you have them.")
+    gav = None
+    if not args.no_gavrikov:
+        t0 = time.time()
+        try:
+            gav = CS.gavrikov(s.th, _kin(s), s.Y, s.T, s.p, cj, z)
+        except NativeFoamError as e:
+            print("\nGavrikov kinetic correlation: not available (%s)" % e)
+        if gav:
+            print("\nkinetic correlation of Gavrikov, Efimenko and Dorofeev (2000), computed in %.0f s" % (time.time() - t0))
+            print("  reaction length delta (flow Mach number 0.75 behind the shock) = %s" % _fmt_len(gav["delta"]))
+            print("  effective activation energy Ea/R = %.0f K  (induction times %.3g s at D_CJ and %.3g s at 1.6 D_CJ)"
+                  % (gav["Ea_R"], gav["tau1"], gav["tau2"]))
+            print("  Ea/(R T_ps) = %.2f (T_ps = %.0f K behind a 1.3 D_CJ shock),  T_vN/T_0 = %.2f" % (gav["X"], gav["T_ps"], gav["Y"]))
+            print("  lambda = %.1f x delta = %s   (%.1f x the induction length)%s"
+                  % (gav["ratio"], _fmt_len(gav["lam"]), gav["lam"] / z.x_ind, "   <- used below" if args.use == "gavrikov" else ""))
+            for w in gav["warnings"]:
+                print("  WARNING: %s: the correlation is extrapolated" % w)
+            print("  An estimate to a factor of 2-3: it depends on the mechanism and was fitted to detailed-kinetics ZND results, so check it")
+            print("  against a measured cell size of your mixture when you have one.")
+            if args.use == "gavrikov":
+                cell = gav["lam"]
+    if args.use == "gavrikov" and not gav:
+        raise NativeFoamError("--use gavrikov: the correlation is not available for this mixture (see above) or was switched off")
     print("\nsize criteria for this lambda")
     print("  critical tube diameter   d_c ~ 13 lambda   = %s   (smaller tubes do not transmit the detonation)"
           % _fmt_len(HZ.critical_tube_diameter(cell)))
     print("  single-head spin limit   d ~ lambda / pi   = %s" % _fmt_len(HZ.single_head_spin_diameter(cell)))
     print("  DDT size criterion       L >= 7 lambda     = %s   (Dorofeev-type: a characteristic size below this does not make DDT)"
           % _fmt_len(HZ.ddt_size_limit(cell)))
+    lo, hi = CS.critical_channel_width(cell)
+    print("  critical channel width   w_c ~ 3-6 lambda  = %s to %s   (rectangular channel, cellular detonations)" % (_fmt_len(lo), _fmt_len(hi)))
+    rho0 = s.th.rho(s.T, s.p, s.Y)
+    Ec = CS.critical_initiation_energy(rho0, cj.D, cell)
+    print("  direct initiation energy E_c ~ 200 rho0 D_CJ^2 lambda^3 = %.4g J  (= %.4g kg TNT at %.3g MJ/kg; spherical, order of magnitude)"
+          % (Ec, Ec / HZ.E_TNT, HZ.E_TNT / 1e6))
     n = args.cells_per_induction
     h = z.x_ind / n
     print("\nmesh size")
@@ -428,6 +462,70 @@ def cmd_bleve(args):
     return 0
 
 
+
+def cmd_flammability(s, args):
+    mole = dict((k, v) for k, v in s.mole.items() if v > 0.0)
+
+    def nO2_of(sp):
+        e = s.mech.elements(sp)
+        return e.get("C", 0) + e.get("H", 0) / 4.0 - e.get("O", 0) / 2.0
+    r = FL.flammability(mole, nO2_of, s.T, s.p)
+    tot = float(sum(mole.values()))
+    print("%s   composition %s" % (s.label, " ".join("%s %.4g" % (k, v / tot) for k, v in sorted(mole.items(), key=lambda kv: -kv[1]))))
+    if "error" in r:
+        print("  " + r["error"])
+        return 2
+    print("  combustibles: %s;  fuel = %.3g vol %% of the mixture" % (", ".join("%s %.4g vol %%" % (k, 100.0 * v / tot) for k, v in sorted(r["fuels"].items())), r["fuel_percent"]))
+    ox = mole.get("O2", 0.0) / (mole.get("O2", 0.0) + mole.get("N2", 0.0) + mole.get("AR", 0.0) + mole.get("HE", 0.0) or 1.0)
+    airlike = 0.19 <= ox <= 0.23
+    print("  O2 / (O2 + N2 + Ar + He) = %.3f: %s" % (ox, "air-like: the limits below apply" if airlike
+                                                   else "NOT air: the limits are for fuel in AIR (21 % O2); in your oxidiser they differ strongly"))
+    fuel_n = sum(r["fuels"].values())
+    phi = sum(v / fuel_n * nO2_of(k) for k, v in r["fuels"].items()) * fuel_n / mole["O2"] if mole.get("O2") else float("inf")
+    print("  equivalence ratio phi = %.3f   (stoichiometric fuel concentration in air %.3g vol %%, %.3g mol O2 per mol fuel)" % (phi, r["cst"], r["nO2"]))
+    print("\nlimits in air at 25 C, 1 atm (vol % fuel):")
+    if len(r["fuels"]) == 1:
+        k = list(r["fuels"])[0]
+        print("  handbook %s: LEL %.3g, UEL %.3g" % (k, FL.FLAMMABILITY[k][0], FL.FLAMMABILITY[k][1]))
+    else:
+        print("  handbook values: " + "; ".join("%s %.3g-%.3g" % (k, FL.FLAMMABILITY[k][0], FL.FLAMMABILITY[k][1]) for k in sorted(r["fuels"])))
+        print("  Le Chatelier mixture (1/L = sum y_i / L_i): LEL %.3g, UEL %.3g" % (r["lel25"], r["uel25"]))
+    print("  Jones rule of thumb for hydrocarbons (LEL = 0.55 C_st, UEL = 3.5 C_st): LEL %.3g, UEL %.3g" % r["jones"])
+    print("  net heat of combustion of the fuel (thermo data): %.1f kcal/mol" % r["dHc_kcal"])
+    if r["corrected"] or s.p > 1.01 * HZ.P_ATM:
+        print("at T = %g K (%.0f C), p = %.5g Pa: LEL %.3g, UEL %.3g vol %%  (Burgess-Wheeler/Zabetakis; UEL pressure rule for p > 1 atm)"
+              % (s.T, s.T - 273.15, s.p, r["lel"], r["uel"]))
+        if s.p > 1.01 * HZ.P_ATM:
+            print("  (the UEL pressure rule UEL + 20.6 (log10 p[MPa] + 1) is a hydrocarbon correlation: do not rely on it for H2, CO or NH3)")
+    lel, uel = r["lel"], r["uel"]
+    state = "INSIDE the flammable range" if r["inside"] else ("below the LEL (too lean)" if r["fuel_percent"] < lel else "above the UEL (too rich)")
+    print("\nthe mixture (%.3g vol %% fuel) is %s %.3g-%.3g vol %%" % (r["fuel_percent"], state, lel, uel))
+    print("(handbook limits of upward propagation in a standard tube; limits are wider for hotter or more energetic ignition and narrower in small vessels)")
+    return 0
+
+
+def cmd_vce(args):
+    rows = VC.feedback_steps(args.M_total, args.M0, args.growth_factor)
+    print("Vapour-cloud burn-up of %g kg liquid, first ignitable vapour %g kg (models of massTransfer/gasoline_cylinder_VCE.py)" % (args.M_total, args.M0))
+    print("\ndiscrete explosion-feedback model, growth factor r = %g, burn time of a mass M: 0.9 M^0.25 s" % args.growth_factor)
+    print("  %5s %10s %24s" % ("step", "time [s]", "cumulative burned [kg]"))
+    for i, t, c in rows:
+        print("  %5d %10.2f %24.2f" % (i, t, c))
+    print("  (the last step is capped by the remaining liquid as in the script, so the sum can exceed the liquid mass slightly)")
+    t_end, crows = VC.continuous_model(args.M_total, args.M0)
+    print("\ncontinuous model with fuel limitation (dm/dt = 1.822 m^0.75 (1 - M/M_total), explicit Euler, dt = 0.1 s)")
+    print("  %8s %22s %20s" % ("t [s]", "burning mass m [kg]", "cumulative M [kg]"))
+    for t, m, M in crows:
+        print("  %8.1f %22.3f %20.2f" % (t, m, M))
+    print("  total time %.1f s" % t_end)
+    print("\nvapour plume, entrainment alpha = %g, buoyancy flux B0 = %g m4/s3" % (args.alpha_plume, args.B0))
+    for z in args.z:
+        r, u, g = VC.plume(z, args.alpha_plume, args.B0)
+        print("  z = %5g m: radius %.2f m, velocity %.2f m/s, reduced gravity %.3f m/s2" % (z, r, u, g))
+    print("(for the diffusion and convective mixing numbers of the column use `calc mixing`)")
+    return 0
+
+
 def cmd_mixing(args):
     if not args.length:
         raise NativeFoamError("mixing needs --length (column height in m)")
@@ -452,6 +550,10 @@ def cmd_mixing(args):
     zs = [L * i / args.points for i in range(args.points + 1)]
     times = args.times or [0.0, L * L / D / 10.0, L * L / D / 3.0, L * L / D]
     lel, uel = args.lel, args.uel
+    gas = args.gas or "H2"
+    if lel is None and uel is None and args.gas and FL.limits_of(args.gas):
+        lel, uel = FL.limits_of(args.gas)
+        print("\n(handbook limits of %s in air: LEL %g, UEL %g vol %%; override with --lel/--uel)" % (args.gas, lel, uel))
     print("\ndiffusion from a uniform initial %.3g vol%% (bottom closed, top open, exact series solution)" % (100 * args.x0))
     head = "%8s" % "z [m]" + "".join("%12s" % ("t=%.4gs" % t) for t in times)
     print(head)
@@ -470,11 +572,11 @@ def cmd_mixing(args):
         vols = [HZ.volume_percent(max(HZ.diffusion_profile(0.5 * (zs[i] + zs[i + 1]), t, L, D, c0), 0.0), c_air)
                 for i in range(len(zs) - 1)]
         print("\n# case.py regions for the column at t = %g s: tube axis x = z, composition = %s in air (O2 0.21, N2 0.79)"
-              % (t, args.gas))
+              % (t, gas))
         print("regions = [")
         for i, v in enumerate(vols):
             x = min(max(v / 100.0, 0.0), 0.999)
-            comp = "dict(%s=%.5g, O2=%.5g, N2=%.5g)" % (args.gas, x, 0.21 * (1 - x), 0.79 * (1 - x))
+            comp = "dict(%s=%.5g, O2=%.5g, N2=%.5g)" % (gas, x, 0.21 * (1 - x), 0.79 * (1 - x))
             hi = "%.5g" % (L * 1.01 if i == len(vols) - 1 else zs[i + 1])
             print("    dict(shape=\"box\", min=(%.5g, -1, -1), max=(%s, 1, 1), composition=%s)," % (zs[i], hi, comp))
         print("]")
@@ -498,7 +600,7 @@ def build_parser():
     ap = argparse.ArgumentParser(prog="nativefoam calc", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["mixture", "equilibrium", "cj", "znd", "ignition", "budget",
-                                     "cellsize", "blast", "bleve", "mixing"])
+                                     "cellsize", "blast", "bleve", "mixing", "flammability", "vce"])
     ap.add_argument("case", nargs="?", help="case directory or case.py")
     ap.add_argument("--mechanism", help="built-in mechanism name (without a CASE)")
     ap.add_argument("--species", help="comma list: use this sub-mechanism")
@@ -513,6 +615,8 @@ def build_parser():
     g = ap.add_argument_group("cellsize")
     g.add_argument("--factor", type=float, default=29.0, help="lambda = factor * induction length (default 29)")
     g.add_argument("--cells-per-induction", type=float, default=20.0, help="target cells per induction length (default 20)")
+    g.add_argument("--use", choices=["factor", "gavrikov"], default="factor", help="which lambda the criteria and the cell count use (default factor)")
+    g.add_argument("--no-gavrikov", action="store_true", help="skip the kinetic correlation (it adds the ZND of an overdriven wave)")
     g.add_argument("--diameter", type=float, help="tube diameter / channel width [m]: cell count and d/lambda")
     g.add_argument("--length", type=float, help="cellsize: tube length [m]; mixing: column height [m]")
     g = ap.add_argument_group("blast / bleve")
@@ -541,6 +645,13 @@ def build_parser():
     g.add_argument("--alpha", type=float, help="bleve: thermal expansion [1/K] (hydraulic pressure rise)")
     g.add_argument("--beta", type=float, help="bleve: compressibility [1/MPa]")
     g.add_argument("--dT-heat", type=float, help="bleve: heating of the liquid-full vessel [K]")
+    g = ap.add_argument_group("vce")
+    g.add_argument("--M-total", type=float, default=7.5, help="vce: liquid mass [kg] (default 7.5, the script)")
+    g.add_argument("--M0", type=float, default=0.09, help="vce: first ignitable vapour mass [kg] (default 0.09)")
+    g.add_argument("--growth-factor", type=float, default=1.257, help="vce: mass growth factor r per feedback step (default 1.257)")
+    g.add_argument("--alpha-plume", dest="alpha_plume", type=float, default=0.1, help="vce: plume entrainment coefficient (default 0.1)")
+    g.add_argument("--B0", type=float, default=0.061, help="vce: plume buoyancy flux [m4/s3] (default 0.061)")
+    g.add_argument("--z", type=lambda t: [float(v) for v in t.split(",")], default=[1.0, 5.0, 10.0], help="vce: plume heights [m], comma list")
     g = ap.add_argument_group("mixing")
     g.add_argument("--diffusivity", type=float, default=2.2e-5, help="mixing: molecular diffusivity [m2/s] (default 2.2e-5)")
     g.add_argument("--viscosity", type=float, default=1.56e-5, help="mixing: kinematic viscosity of air [m2/s]")
@@ -552,7 +663,7 @@ def build_parser():
     g.add_argument("--lel", type=float, help="mixing: lower explosive limit [vol%]")
     g.add_argument("--uel", type=float, help="mixing: upper explosive limit [vol%]")
     g.add_argument("--emit-regions", type=float, metavar="T", help="mixing: print case.py regions for the column at time T [s]")
-    g.add_argument("--gas", default="H2", help="mixing: species name of the released gas in --emit-regions (default H2)")
+    g.add_argument("--gas", help="mixing: species name of the released gas (H2 CH4 C2H6 C3H8 C2H4 C2H2 CO NH3 CH3OH): its handbook LEL/UEL are used when --lel/--uel are not given; --emit-regions default H2")
     return ap
 
 
@@ -568,6 +679,8 @@ def main(argv=None):
                 args.T = float(args.T)
         else:
             args.T = None
+        if args.what == "vce":
+            return cmd_vce(args)
         if args.what in ("blast", "bleve", "mixing"):
             if args.what == "blast":
                 if args.efficiency is None:
@@ -576,7 +689,8 @@ def main(argv=None):
             return cmd_bleve(args) if args.what == "bleve" else cmd_mixing(args)
         s = setup(args)
         fn = {"mixture": cmd_mixture, "equilibrium": cmd_equilibrium, "cj": cmd_cj, "znd": cmd_znd,
-              "ignition": cmd_ignition, "budget": cmd_budget, "cellsize": cmd_cellsize}[args.what]
+              "ignition": cmd_ignition, "budget": cmd_budget, "cellsize": cmd_cellsize,
+              "flammability": cmd_flammability}[args.what]
         return fn(s, args)
     except (NativeFoamError, ValueError) as e:
         sys.stderr.write("nativefoam calc: error: %s\n" % e)
