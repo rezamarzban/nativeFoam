@@ -76,7 +76,7 @@ nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map,
 See [docs/TOOLS.md](docs/TOOLS.md). Pure standard library; the calculators use the same thermo/reaction data as the solver.
 
 ## Examples
-Forty-six ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
+Fifty-two ready-to-run, documented examples in [`examples/`](examples/README.md) (table, and an index of which example shows which feature):
 `tube1d` (1-D, with the full description of the solver's **output files** in [`examples/tube1d/OUTPUT.md`](examples/tube1d/OUTPUT.md)),
 `shocktube_air` (non-reacting Sod tube with exact reference values), `channel2d` (2-D workflow), `diffraction2d` (mesh in mm,
 sudden expansion), `blast3d` (3-D octant, sphere region, symmetry planes), `shocktube_heliumargon` (two gases, exact
@@ -92,7 +92,8 @@ reference script), `ignition_tube1d` (autoignition in a closed box), `nh3_tube1d
 `colliding_blasts3d` (two blasts in a closed box), `timestep_control1d` (the time-step controls) and ten hydrocarbon examples with the new built-in
 GRI-Mech 3.0 (`mechanism = "GRI30"`): methane-air (`ch4_air_tube1d`), acetylene (`c2h2_air_tube1d`, `c2h2_o2_ar_tube1d`), ethylene-oxygen (`c2h4_o2_tube1d`),
 methane-oxygen-argon (`ch4_o2_ar_tube1d`), propane (`c3h8_air_tube1d`), ethane (`c2h6_air_tube1d`), syngas (`syngas_air_tube1d`), an H2/CH4 blend
-(`h2_ch4_air_tube1d`) and methane autoignition (`ch4_ignition_tube1d`).
+(`h2_ch4_air_tube1d`) and methane autoignition (`ch4_ignition_tube1d`). Six **pulsed detonation engine** examples (`pde_h2_air`, `pde_ch4_air`, `pde_c2h4_air`,
+`pde_c2h2_air`, `pde_c3h8_air`, `pde_c2h4_air_partial_fill`: chamber, converging nozzle, exhaust duct and bell) are described in [`docs/PDE.md`](docs/PDE.md).
 
 ## Run with the ghcr.io image
 ```
@@ -104,4 +105,4 @@ cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ## Tests
 `python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and
 runs them for a few steps inside the OpenFOAM-8 + detonationFoam image (`tube1d` and `shocktube_air` must pass; the
-forty-one newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.
+forty-seven newest examples are non-blocking smoke runs). See `KNOWN_ISSUES.md` and `NOTICE.md`.

@@ -54,14 +54,20 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [bursting_vessel3d](bursting_vessel3d/) | burst of a 1-litre, 100-bar air vessel: hot sphere, TNT equivalent and octant energy from **`calc blast`** | 13 824 | Euler | 1.2e-4 s |
 | [h2_column1d](h2_column1d/) | hydrogen layers left by diffusion in a column (profile from **`calc mixing --emit-regions`**), ignited at the closed bottom | 400 | Euler | 3e-4 s / x = 470 mm |
 | [narrow_channel2d](narrow_channel2d/) | detonation in a 2-D channel one cell wide, sized with **`calc cellsize`** (cell size, d_c, cell count); half-width driver | 22 400 | Euler | 6e-5 s / x = 90 mm |
+| [pde_h2_air](pde_h2_air/) | **pulsed detonation engine** (PDE), hydrogen: chamber + converging nozzle + exhaust duct + bell, body-fitted half-section with per-wall patches | 5 675 | Euler | 4e-4 s |
+| [pde_ch4_air](pde_ch4_air/) | PDE with **methane** (`GRI30`); the 50 mm chamber is far below the methane cell width | 5 675 | Euler | 4e-4 s |
+| [pde_c2h4_air](pde_c2h4_air/) | PDE with **ethylene** | 5 675 | Euler | 4e-4 s |
+| [pde_c2h2_air](pde_c2h2_air/) | PDE with **acetylene** | 5 675 | Euler | 4e-4 s |
+| [pde_c3h8_air](pde_c3h8_air/) | PDE with **propane** (34 species) | 5 675 | Euler | 4e-4 s |
+| [pde_c2h4_air_partial_fill](pde_c2h4_air_partial_fill/) | PDE with ethylene and **partial fill** (70 % mixture, air buffer at the exit) by a second region with `composition` | 5 675 | Euler | 4e-4 s |
 
 Most use the 9-species H2/O2/N2 subset (30 reactions) of the built-in `NH3-33` mechanism. The exceptions: `shocktube_air`,
 `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d` (5-species air subset), `shocktube_heliumargon` (He, Ar and the five air
 species, 7 in all), `jet2d` and `shock_bubble2d` (He and the five air species, 6), `h2_argon1d`, `reflected_shock1d` and `narrow_channel2d` (the H2/O2 subset with AR instead of N2), `bursting_vessel3d` (5-species air subset), `onestep_mechanism1d`
-(7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry), `nh3_tube1d` (all 33) and the ten `GRI30` examples below (`mechanism = "GRI30"`: 32 species for most, 34 for propane, 13 for syngas).
+(7 species and one reaction from its own `mech/` files) `nh3_air_phi1d` (17 species of the ammonia chemistry), `nh3_tube1d` (all 33) and the `GRI30` examples below (the ten hydrocarbon tubes and five of the PDE examples) (`mechanism = "GRI30"`: 32 species for most, 34 for propane, 13 for syngas).
 These are **demonstration** cases at deliberately small sizes; they show how to set a case up, not converged physics.
 None of them has been run end to end in OpenFOAM by the author (see `KNOWN_ISSUES.md`). The CI job runs `tube1d` and
-`shocktube_air` as required checks and the forty-one newest examples (from `shocktube_heliumargon` on) as short,
+`shocktube_air` as required checks and the forty-seven newest examples (from `shocktube_heliumargon` on) as short,
 non-blocking (experimental) smoke runs.
 
 ### Where to find a feature
@@ -104,6 +110,8 @@ non-blocking (experimental) smoke runs.
 | argon-diluted fuel-oxygen mixtures (inert `AR`) | `c2h2_o2_ar_tube1d`, `ch4_o2_ar_tube1d`, `h2_argon1d`, `narrow_channel2d` |
 | `phi` with fuel mixtures (several fuel species) | `h2_ch4_air_tube1d`, `syngas_air_tube1d`, `nh3_air_phi1d` |
 | explicit `inert` species with zero mass fraction | `c2h4_o2_tube1d` |
+| pulsed detonation engine geometry (chamber, converging nozzle, exhaust duct, bell) with a body-fitted sheared mesh and one patch per wall segment | `pde_h2_air`, `pde_ch4_air`, `pde_c2h4_air`, `pde_c2h2_air`, `pde_c3h8_air`, `pde_c2h4_air_partial_fill` (`pde2d` in `tools/make_example_mesh.py`, `docs/PDE.md`) |
+| partial fill (a region replacing the composition by air) | `pde_c2h4_air_partial_fill` |
 
 Meshes were written without Gmsh by `tools/make_example_mesh.py` (re-run it to regenerate them; the registry
 `EXAMPLE_MESHES` in that file lists the mesh of every example). For your own

@@ -68,6 +68,12 @@ jobs:
           - {example: bursting_vessel3d, experimental: true}
           - {example: h2_column1d, experimental: true}
           - {example: narrow_channel2d, experimental: true}
+          - {example: pde_h2_air, experimental: true}
+          - {example: pde_ch4_air, experimental: true}
+          - {example: pde_c2h4_air, experimental: true}
+          - {example: pde_c2h2_air, experimental: true}
+          - {example: pde_c3h8_air, experimental: true}
+          - {example: pde_c2h4_air_partial_fill, experimental: true}
     steps:
       - uses: actions/checkout@v4
       - name: Generate example case (short run)

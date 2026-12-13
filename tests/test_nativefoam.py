@@ -387,6 +387,12 @@ class ShippedExamples(unittest.TestCase):
         "bursting_vessel3d": (13824, {"xmin", "ymin", "zmin", "outlet"}, 585, 5),
         "h2_column1d": (400, {"inlet", "outlet", "walls", "frontAndBack"}, 4, 9),
         "narrow_channel2d": (22400, {"inlet", "outlet", "walls", "frontAndBack"}, 560, 9),
+        "pde_h2_air": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 9),
+        "pde_ch4_air": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 32),
+        "pde_c2h4_air": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 32),
+        "pde_c2h2_air": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 32),
+        "pde_c3h8_air": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 34),
+        "pde_c2h4_air_partial_fill": (5675, {"head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet", "frontAndBack"}, 150, 32),
     }
 
     @staticmethod
@@ -1052,6 +1058,69 @@ class GRI30Mechanism(unittest.TestCase):
             self.assertIn('mechanism = "GRI30"', case, name)
         # the explicit inert species of the oxygen-only mixture and the automatic AR of the diluted ones
         self.assertIn('inert = "N2"', read(os.path.join(ROOT, "examples", "c2h4_o2_tube1d", "case.py")))
+
+
+class PulsedDetonationEngine(unittest.TestCase):
+    """examples/pde_*: planar half-section of a PDE with the sketch's three parts (chamber, converging nozzle, exhaust)."""
+
+    FUELS = ("pde_h2_air", "pde_ch4_air", "pde_c2h4_air", "pde_c2h2_air", "pde_c3h8_air", "pde_c2h4_air_partial_fill")
+
+    def test_geometry_area_and_profile(self):
+        nodes, els, names = make_example_mesh.pde2d()
+        quads = [e for e in els if e[0] == 2]
+        self.assertEqual(len(quads), 5675)
+
+        def area(q):
+            pts = [nodes[v] for v in q[3]]
+            return 0.5 * abs(sum(pts[i][0] * pts[(i + 1) % 4][1] - pts[(i + 1) % 4][0] * pts[i][1] for i in range(4)))
+        total = sum(area(q) for q in quads)
+        # chamber 25 x 75, converging (25 + 11)/2 x 43, duct 11 x 90, bell (11 + 21.5)/2 x 19  [mm^2]
+        self.assertAlmostEqual(total, (25.0 * 75 + 0.5 * 36 * 43 + 11.0 * 90 + 0.5 * 32.5 * 19) * 1e-6, places=12)
+        ys = {}
+        for x, y, z in nodes.values():
+            ys[round(x, 6)] = max(ys.get(round(x, 6), 0.0), y)
+        for x, r in ((0.0, 0.025), (0.075, 0.025), (0.118, 0.011), (0.208, 0.011), (0.227, 0.0215)):
+            self.assertAlmostEqual(ys[round(x, 6)], r, places=9, msg="half-height at x = %g" % x)
+
+    def test_patches_and_boundary_types(self):
+        d, out = NewExampleDetails.generate("pde_h2_air")
+        try:
+            b = read(os.path.join(out, "constant/polyMesh/boundary"))
+            for patch, typ, faces in (("head", "wall", 25), ("chamberWall", "wall", 75), ("convWall", "wall", 43), ("ductWall", "wall", 90),
+                                      ("bellWall", "wall", 19), ("symAxis", "symmetryPlane", 227), ("outlet", "patch", 25)):
+                self.assertRegex(b, r"%s\s*\{\s*type\s+%s;\s*nFaces\s+%d;" % (patch, typ, faces))
+            u = read(os.path.join(out, "0/U"))
+            self.assertRegex(u, r"symAxis\s*\{\s*type symmetryPlane;")
+            self.assertRegex(u, r"head\s*\{\s*type fixedValue;")                  # no-slip closed head wall
+            self.assertRegex(u, r"convWall\s*\{\s*type slip;")
+        finally:
+            shutil.rmtree(d)
+
+    def test_all_fuels_share_the_geometry_and_ignition(self):
+        meshes = set(read(os.path.join(ROOT, "examples", n, "mesh.msh")) for n in self.FUELS)
+        self.assertEqual(len(meshes), 1)
+        for n in self.FUELS:
+            p = params.load(os.path.join(ROOT, "examples", n))
+            self.assertEqual(p.regions[-1]["p"], 3e6)
+            self.assertEqual(p.regions[-1]["T"], 2500)
+            self.assertAlmostEqual(p.regions[-1]["max"][0], 0.006)
+
+    def test_partial_fill_replaces_the_mixture_by_air(self):
+        d, out = NewExampleDetails.generate("pde_c2h4_air_partial_fill")
+        try:
+            fuel = read(os.path.join(out, "0/C2H4")).split("\n")
+            self.assertEqual(sum(1 for v in fuel if v == "0"), 1700)         # the 70 % fill: the other 1700 cells hold no fuel
+            o2 = [float(v) for v in read(os.path.join(out, "0/O2")).split("\n") if "." in v and v.replace(".", "").replace("e-", "").isdigit()]
+            self.assertEqual(len(set(round(v, 9) for v in o2)), 2)           # fuel-air and pure air
+        finally:
+            shutil.rmtree(d)
+
+    def test_docs_table_matches_the_cell_widths_of_the_readmes(self):
+        doc = read(os.path.join(ROOT, "docs", "PDE.md"))
+        for lam in ("8.6 mm", "28 mm", "51.5 mm", "149 mm", "276 mm"):
+            self.assertIn(lam, doc)
+        for n in self.FUELS:
+            self.assertIn("pde2d", read(os.path.join(ROOT, "examples", n, "README.md")))
 
 
 class HeliumArgonReference(unittest.TestCase):

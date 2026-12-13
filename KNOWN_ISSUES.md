@@ -23,7 +23,7 @@
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
 9. **The examples are demonstrations.** They are small on purpose, use coarse meshes, and none has been run in
-   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the forty-one newest examples as
+   OpenFOAM yet except through the CI job (`tube1d` and `shocktube_air` as required checks, the forty-seven newest examples as
    short non-blocking smoke runs; their first CI results are the real test). `chemistry = "off"` (used by `shocktube_air`,
    `shocktube_heliumargon`, `step2d`, `riemann2d`, `flatplate2d`, `shock_block2d`, `jet2d`, `shock_bubble2d`, `viscous_shocktube2d`, `ramp2d`, `wedge_shock2d`, `tadmor_sod1d` and `cube_shock3d`) drops the DLB libraries from `controlDict`; that combination is untested. The
    file listing in `examples/tube1d/OUTPUT.md` comes from reading the solver source, not from a run. The reference numbers
@@ -94,3 +94,7 @@
    (table in `docs/TOOLS.md`). It adds the ZND of an overdriven wave (2-3 minutes with 32 species); `--no-gavrikov` skips it.
 29. **Flammability limits are handbook values with linear corrections.** `calc flammability` knows nine fuels; the temperature rule is linear (moderate changes), the UEL pressure
    rule is a hydrocarbon correlation, and mixtures with an oxidiser other than air are only flagged, not computed.
+30. **The PDE examples are planar, filled-engine, head-pressure studies.** `pde_*` model a planar half-section (not an axisymmetric engine), with the whole engine pre-filled and an
+    ignition slab, no inlet valve, no purge and no refill, and a zeroGradient exit plane instead of the ambient plume. Their 1 mm cells do not resolve the reaction zone of the
+    sensitive fuels (hydrogen: 0.2 cells per induction length along the flow), and the 50 mm chamber is smaller than one cell width of ethylene and methane in air, so no
+    self-sustained detonation is expected for those two (`docs/PDE.md`). The head-wall pressure impulse is a comparison number, not the engine's thrust.

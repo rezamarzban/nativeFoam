@@ -367,6 +367,39 @@ def ramp2d(nx, ny, lx, height, x0, angle):
     return nodes, els, names
 
 
+def pde2d(h=0.001, L1=0.075, Lc=0.043, Ld=0.090, Lb=0.019, R1=0.025, R2=0.011, R3=0.0215, ny=25):
+    """Planar half-section of a pulsed detonation engine (symmetry line at y = 0, mirror it for the full section): detonation
+    chamber (half-height R1, length L1), converging nozzle (length Lc, to R2), exhaust duct (half-height R2, length Ld) and a flared
+    bell (length Lb, to R3).  Lattice of h-long, ny-high quads, sheared so that its top follows the wall profile.
+    Patches: head (closed thrust wall, x = 0), chamberWall, convWall, ductWall, bellWall, symAxis (y = 0, symmetry by its name),
+    outlet (exit plane).  The default dimensions are those of the PDE sketch scaled to a 50 mm chamber: 227 mm long."""
+    xc = (L1, L1 + Lc, L1 + Lc + Ld)
+    lx = xc[2] + Lb
+    nx = int(round(lx / h))
+
+    def radius(x):
+        if x <= xc[0]:
+            return R1
+        if x <= xc[1]:
+            return R1 + (R2 - R1) * (x - xc[0]) / Lc
+        if x <= xc[2]:
+            return R2
+        return R2 + (R3 - R2) * (x - xc[2]) / Lb
+
+    def classify(x, y, side):
+        if side == "x-":
+            return "head"
+        if side == "x+":
+            return "outlet"
+        if side == "y-":
+            return "symAxis"
+        return "chamberWall" if x < xc[0] else "convWall" if x < xc[1] else "ductWall" if x < xc[2] else "bellWall"
+    nodes, els, names = lattice2d(_uniform(nx, lx), _uniform(ny, R1), lambda x, y: True, classify)
+    for k, (x, y, z) in list(nodes.items()):
+        nodes[k] = (x, y * radius(x) / R1, z)
+    return nodes, els, names
+
+
 def mixed_blast3d(n=16, size=0.04, core=0.012):
     """Octant (0..size)^3 of a spherical blast, hexahedral except in the core: every hexahedron whose centre
     is closer than `core` to the origin is replaced by SIX PYRAMIDS (square faces as bases, apex at the
@@ -541,6 +574,12 @@ EXAMPLE_MESHES = [
     ("bursting_vessel3d", lambda: blast3d(24, 0.144)),
     ("h2_column1d", lambda: _gas_tube(400, 0.5)),
     ("narrow_channel2d", lambda: channel2d(400, 56, 0.1, 0.014)),
+    ("pde_h2_air", pde2d),
+    ("pde_ch4_air", pde2d),
+    ("pde_c2h4_air", pde2d),
+    ("pde_c2h2_air", pde2d),
+    ("pde_c3h8_air", pde2d),
+    ("pde_c2h4_air_partial_fill", pde2d),
 ]
 
 # examples whose mesh file is MSH 4.1 ASCII (all others: MSH 2.2 ASCII)
