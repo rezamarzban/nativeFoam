@@ -12,6 +12,10 @@
     nativefoam calc mixing                gas release in a column: Gr, Sc, Sh, mixing times, vol% profiles, flammable span
     nativefoam calc flammability [CASE]   LEL / UEL of the mixture (Le Chatelier), Jones estimate, temperature / pressure corrections
     nativefoam calc vce                   vapour-cloud burn-up: explosion feedback model, continuous model, buoyant plume
+    nativefoam calc nozzle      [CASE]   rocket nozzle: thrust, Isp, c*, CF, exit state; frozen / equilibrium / ideal-gas; sizing and angle
+    nativefoam calc rocket                Tsiolkovsky equation: delta-v, mass ratio, propellant mass, payload fraction, burn time
+    nativefoam calc oxfuel      [FUEL]   stoichiometric oxidiser/fuel ratio by mass (LOX and air) of fuel formulas
+    nativefoam calc pde         [CASE]   pulse-detonation tube: charge mass, energy, detonation time, size criteria, impulse -> Isp
 
 CASE: directory with case.py (or the file).  Without CASE give --mechanism and --composition.
 Overrides: --T, --p, --composition H2:2,O2:1,N2:3.76, --species N2,H2,O2,..., --mechanism NAME.
@@ -34,6 +38,7 @@ from . import hazard as HZ
 from . import cellsize as CS
 from . import flammability as FL
 from . import vce as VC
+from . import propulsion as PR
 
 
 class Setup(object):
@@ -379,7 +384,7 @@ def _blast_report(E, eff, args, label):
 
 
 def cmd_blast(args):
-    gamma = args.gamma
+    gamma = args.gamma if args.gamma is not None else 1.4
     sym = args.symmetry
     if args.energy is None and not (args.vessel_p and args.vessel_v) and args.tnt_mass is None:
         raise NativeFoamError("give --energy J, --tnt-mass kg or --vessel-p Pa --vessel-v m3")
@@ -583,6 +588,257 @@ def cmd_mixing(args):
     return 0
 
 
+# ---------------------------------------------------------------- propulsion (nativefoam.propulsion)
+def _chamber_for_nozzle(args):
+    """(label, chamber or None, ideal-gas parameters dict, setup or None)."""
+    mode = args.expansion
+    s = None
+    if args.case or args.composition:
+        s = setup(args)
+        if not args.pc:
+            raise NativeFoamError("nozzle: give the chamber pressure --pc [Pa]")
+        T0 = s.T
+        ch = PR.Chamber(s.th, _eq(s), s.Y, T0, args.pc, equilibrium=(mode == "equilibrium"))
+        return s.label, ch, s
+    if not (args.pc and args.Tt and args.gamma and args.R):
+        raise NativeFoamError("nozzle: give a CASE (or --composition) for a real-gas chamber, or the ideal-gas data "
+                              "--pc, --Tt, --gamma and --R")
+    return "ideal gas", None, None
+
+
+def _print_expansion_header(args, p0):
+    if args.eps:
+        what = "area ratio %g" % args.eps
+    elif args.optimum:
+        what = "exit pressure = ambient (optimum expansion)"
+    else:
+        what = "exit pressure %g Pa" % args.pe
+    print("chamber pressure %g Pa, ambient %g Pa; %s" % (args.pc, p0, what))
+
+
+def cmd_nozzle(args):
+    p0 = 101325.0 if args.p0 is None else args.p0
+    if sum(bool(v) for v in (args.eps, args.pe, args.optimum)) != 1:
+        raise NativeFoamError("nozzle: give exactly one of --eps (Ae/A*), --pe [Pa] or --optimum")
+    if args.optimum and p0 <= 0:
+        raise NativeFoamError("--optimum needs an ambient pressure > 0")
+    label, ch, s = _chamber_for_nozzle(args)
+    kw = dict(eps=args.eps) if args.eps else dict(pe=(p0 if args.optimum else args.pe))
+    ambient = args.ambient or []
+    ideal = args.expansion == "ideal"
+    if ch is None or ideal:
+        if ch is not None:
+            g, Rg, Tt = s.th.gamma(ch.Tc, ch.Yc), s.th.R_mix(ch.Yc), ch.Tc
+            src = "gamma and R of the burnt gas at the chamber state (frozen composition)"
+        else:
+            g, Rg, Tt = args.gamma, args.R, args.Tt
+            src = "given gamma and R"
+        r = PR.ideal_nozzle(args.pc, Tt, p0, g, Rg, **kw)
+        print("%s: ideal-gas nozzle (constant gamma = %.4f, R = %.2f J/(kg K): %s)" % (label, g, Rg, src))
+        print("chamber: T_t = %.1f K" % Tt)
+        _print_expansion_header(args, p0)
+        eps_opt = dict((pa, PR.optimum_area_ratio(args.pc, pa, g)) for pa in ambient if pa > 0)
+        throat = dict(T=Tt * 2.0 / (g + 1.0), p=args.pc * (2.0 / (g + 1.0)) ** (g / (g - 1.0)))
+        throat["V"] = math.sqrt(g * Rg * throat["T"])
+        e_species = None
+    else:
+        t0 = time.time()
+        st = ch.state
+        print("%s: %s-flow nozzle from the adiabatic equilibrium chamber (reactants at T0 = %g K)" % (label, args.expansion, s.T))
+        print("chamber: T_c = %.1f K, molar mass %.3f kg/kmol, gamma (frozen) = %.4f; products: %s"
+              % (ch.Tc, st.W, s.th.gamma(ch.Tc, ch.Yc), _top(s.th.names, st.X, 1e-3)))
+        _print_expansion_header(args, p0)
+        r = PR.real_nozzle(ch, p0, **kw)
+        eps_opt = {}
+        for pa in ambient:
+            if pa > 0:
+                eps_opt[pa] = PR.real_nozzle(ch, p0, pe=pa)["eps"]
+        throat = dict(T=r["throat"]["T"], p=r["throat"]["p"], V=r["throat"]["V"])
+        e_species = _top(s.th.names, r["exit"]["X"], 1e-3)
+        print("(computed in %.1f s)" % (time.time() - t0))
+    print("\nthroat   : T = %.1f K, p = %.5g Pa (%.3f p_c), V = %.1f m/s" % (throat["T"], throat["p"], throat["p"] / args.pc, throat["V"]))
+    print("exit     : Ae/A* = %.4g, Mach %.3f, T = %.1f K, p = %.5g Pa, V = %.1f m/s" % (r["eps"], r["Me"], r["Te"], r["pe"], r["Ve"]))
+    if e_species:
+        print("           exit composition: %s" % e_species)
+    print("c* = %.1f m/s   CF = %.4f (vacuum %.4f)   effective exhaust velocity %.1f m/s" % (r["cstar"], r["CF"], r["CF_vac"], r["c_eff"]))
+    print("Isp = %.1f s at ambient %g Pa,  %.1f s in vacuum" % (r["Isp"], p0, r["Isp_vac"]))
+    if p0 > 0:
+        ratio = r["pe"] / p0
+        verdict_ = ("under-expanded (the jet keeps expanding outside: a longer nozzle would add thrust)" if ratio > 1.02
+                    else "over-expanded" if ratio < 0.98 else "ideally expanded")
+        print("p_e / p_0 = %.3g: %s" % (ratio, verdict_))
+        if ratio < 0.4:
+            print("WARNING: p_e / p_0 < 0.4: flow separation inside the nozzle is likely (Summerfield rule of thumb); the thrust above is the attached-flow value")
+    for pa, e in sorted(eps_opt.items(), reverse=True):
+        print("optimum Ae/A* for an ambient pressure of %g Pa: %.4g" % (pa, e))
+    Rt = None
+    At = args.At
+    if args.thrust:
+        At = args.thrust / (r["CF"] * args.pc)
+    elif args.mdot:
+        At = args.mdot / r["mdot"]
+    scale = At if At else 1.0
+    print("\n%s" % ("size for A* = %.5g m2" % At if At else "per unit throat area (A* = 1 m2; give --At, --thrust or --mdot for real sizes)"))
+    print("  mass flow %.5g kg/s,  thrust %.5g N (vacuum %.5g N)" % (r["mdot"] * scale, r["F"] * scale, r["F_vac"] * scale))
+    if not At:
+        return 0
+    Rt = math.sqrt(At / math.pi)
+    Re = Rt * math.sqrt(r["eps"])
+    print("  throat diameter %.5g m, exit diameter %.5g m" % (2 * Rt, 2 * Re))
+    beta = args.converge_angle
+    Ac = args.contraction * At
+    Rc = math.sqrt(Ac / math.pi)
+    print("  chamber: contraction ratio Ac/A* = %g -> diameter %.5g m; convergent half angle %g deg, length %.5g m"
+          % (args.contraction, 2 * Rc, beta, PR.convergent_length(Rc, Rt, beta)))
+    if args.lstar:
+        Lc, Vc = PR.chamber_length(args.lstar, At, Ac, Rc, Rt, beta)
+        print("  L* = %g m -> chamber volume %.5g m3, cylindrical length %.5g m" % (args.lstar, Vc, Lc))
+    a = args.half_angle
+    lam = PR.divergence_efficiency(a)
+    Lcon = PR.conical_length(Rt, Re, a)
+    print("  divergent part: conical %g deg half angle: length %.5g m, divergence efficiency %.4f (thrust %.5g N)"
+          % (a, Lcon, lam, (r["mdot"] * r["Ve"] * lam + (r["pe"] - p0) * r["eps"]) * At))
+    print("                  80%% bell (Rao): length %.5g m (%.0f%% of the %g-deg cone's)"
+          % (PR.bell_length(Rt, Re, 0.8, a), 80.0, a))
+    angles = args.angles or [5, 8, 10, 12, 15, 18, 20, 25, 30]
+    print("\nconical divergent section, half angle sweep (lambda = (1 + cos a) / 2, the 1-D momentum loss of the diverging exit flow)")
+    print("%8s %10s %12s %14s %14s" % ("a [deg]", "lambda", "length [m]", "thrust [N]", "Isp [s]"))
+    best = None
+    for ang in angles:
+        lam_a = PR.divergence_efficiency(ang)
+        L_a = PR.conical_length(Rt, Re, ang)
+        F_a = (r["mdot"] * r["Ve"] * lam_a + (r["pe"] - p0) * r["eps"]) * At
+        flag = ""
+        if args.max_length and L_a <= args.max_length and best is None:
+            best = ang
+        print("%8g %10.4f %12.5g %14.6g %14.2f" % (ang, lam_a, L_a, F_a, F_a / (r["mdot"] * At * PR.G0)))
+    if args.lambda_min:
+        amax = PR.angle_for_efficiency(args.lambda_min)
+        print("\nlambda >= %g needs a half angle <= %.2f deg: length >= %.5g m" % (args.lambda_min, amax, PR.conical_length(Rt, Re, amax)))
+    if args.max_length:
+        amin = math.degrees(math.atan((Re - Rt) / args.max_length))
+        print("a length limit of %g m needs a half angle >= %.2f deg: lambda = %.4f (the best efficiency within that length)"
+              % (args.max_length, amin, PR.divergence_efficiency(amin)))
+    print("rule of thumb: 12-18 deg cones (15 deg is the usual compromise) or an 80% bell; the angle trades length and wall mass against lambda,")
+    print("so the optimum depends on a mass or length budget (--max-length, --lambda-min); the exit flow of a real bell is better than the cone's lambda.")
+    return 0
+
+
+def cmd_rocket(args):
+    isp = args.isp
+    if isp is None:
+        raise NativeFoamError("rocket: give the specific impulse --isp [s]")
+    g0 = PR.G0
+    print("Tsiolkovsky equation  dv = Isp g0 ln(m0 / mf),  Isp = %g s, g0 = %.5f m/s2  (c = %.1f m/s)" % (isp, g0, isp * g0))
+    if args.dv is not None:
+        mr = PR.mass_ratio(args.dv, isp)
+        print("dv = %g m/s -> mass ratio m0 / mf = %.4f, propellant fraction %.4f" % (args.dv, mr, 1.0 - 1.0 / mr))
+        m0, mf = args.m0, args.mf
+        if mf is not None:
+            m0 = mf * mr
+            print("final mass %g kg -> initial mass %.5g kg, propellant %.5g kg" % (mf, m0, m0 - mf))
+        elif m0 is not None:
+            mf = m0 / mr
+            print("initial mass %g kg -> final mass %.5g kg, propellant %.5g kg" % (m0, mf, m0 - mf))
+        if args.structure_fraction is not None:
+            pl = PR.payload_fraction(args.dv, isp, args.structure_fraction)
+            print("single stage, structure = %g of (structure + propellant): payload fraction %.4f%s"
+                  % (args.structure_fraction, pl, "" if pl > 0 else "  (NEGATIVE: the stage cannot reach this dv; use staging)"))
+            if m0 is not None and pl > 0:
+                print("  payload for m0 = %g kg: %.5g kg" % (m0, pl * m0))
+    elif args.m0 and args.mf:
+        print("m0 = %g kg, mf = %g kg -> dv = %.2f m/s (mass ratio %.4f)" % (args.m0, args.mf, PR.delta_v(isp, args.m0, args.mf), args.m0 / args.mf))
+    else:
+        raise NativeFoamError("rocket: give --dv with --m0 or --mf, or both --m0 and --mf")
+    if args.dv is not None:
+        m0_, mf_ = m0, mf
+    else:
+        m0_, mf_ = args.m0, args.mf
+    if args.thrust and m0_ is not None and mf_ is not None:
+        mdot = args.thrust / (isp * g0)
+        print("thrust %g N -> mass flow %.5g kg/s, burn time %.5g s, initial thrust/weight %.3f"
+              % (args.thrust, mdot, (m0_ - mf_) / mdot, args.thrust / (m0_ * g0)))
+    return 0
+
+
+# stoichiometric O/F of common fuels (fuel formula by atoms, only the molecule is used)
+OXFUEL_TABLE = [("hydrogen", "H2"), ("methane", "CH4"), ("acetylene", "C2H2"), ("ethylene", "C2H4"), ("ethane", "C2H6"),
+                ("propane (LPG)", "C3H8"), ("methanol", "CH3OH"), ("ethanol", "C2H5OH"), ("octane (gasoline)", "C8H18"),
+                ("dodecane (diesel)", "C12H26"), ("ammonia", "NH3"), ("carbon monoxide", "CO")]
+
+
+def cmd_oxfuel(args):
+    fuels = [(f, f) for f in args.case.split(",")] if args.case else OXFUEL_TABLE
+    ox = args.oxidizer
+    if ox not in ("O2", "air"):
+        raise NativeFoamError("--oxidizer: O2 (liquid oxygen) or air")
+    phi = args.phi
+    print("stoichiometric oxidiser/fuel ratio by mass (complete oxidation to CO2 and H2O; fuel-lean phi < 1, rich phi > 1)")
+    print("%-20s %-9s %9s %9s %12s %12s %10s" % ("fuel", "formula", "M [g/mol]", "O2/fuel", "O/F with O2", "A/F with air", "phi = %g" % phi))
+    for name, f in fuels:
+        r = PR.stoichiometric_of(f, ox, phi)
+        print("%-20s %-9s %9.3f %9.3f %12.3f %12.3f %10.3f" % (name, f, r["Mf"], r["a"], r["OF_O2"], r["AF_air"], r["OF"]))
+    print("(O/F and A/F are mass ratios; the last column is the ratio with %s at equivalence ratio phi: stoichiometric / phi;" % ("liquid oxygen" if ox == "O2" else "air"))
+    print(" real rocket engines run fuel-rich of stoichiometric, e.g. LOX/LH2 5.5-6 against 7.94, LOX/RP-1 2.56 against about 3.4)")
+    return 0
+
+
+def cmd_pde(s, args):
+    if not args.diameter or not args.length:
+        raise NativeFoamError("pde: give the tube --diameter and --length [m]")
+    D, L = args.diameter, args.length
+    cj, vn = cj_state(s)
+    th = s.th
+    rho0 = th.rho(s.T, s.p, s.Y)
+    eq = _eq(s)
+    st = eq.hp(th.h(s.T, s.Y), s.p, s.Y)
+    q = th.h(s.T, s.Y) - th.h(s.T, st.Y)
+    cyc = PR.pde_cycle(rho0, D, L, args.fill, cj.D, args.fill_velocity, args.blowdown)
+    print("%s   initial state T = %g K, p = %g Pa, density %.5g kg/m3" % (s.label, s.T, s.p, rho0))
+    print("tube: diameter %g m, length %g m, volume %.5g m3, fill fraction %g" % (D, L, cyc["volume"], args.fill))
+    print("charge: mass %.5g kg;  heat of combustion %.4g MJ/kg of mixture (reactants -> HP products, both at T0): %.5g kJ per charge"
+          % (cyc["mass"], q / 1e6, q * cyc["mass"] / 1e3))
+    print("detonation: D_CJ = %.1f m/s, p_CJ = %.4g Pa (%.1f x p0), T_CJ = %.0f K; the wave crosses the charge in %.4g s"
+          % (cj.D, cj.p, cj.p / s.p, cj.T, cyc["t_det"]))
+    cell = args.cell_size
+    if cell is None:
+        z = DT.znd(th, _kin(s), s.Y, s.T, s.p, cj.D, cj=cj)
+        if not z.x_ind:
+            raise NativeFoamError("no induction length found; give --cell-size")
+        cell = HZ.cell_size_from_induction(z.x_ind, args.factor)
+        print("cell size: lambda = %g x induction length (%s) = %s (order of magnitude; --cell-size to override)"
+              % (args.factor, _fmt_len(z.x_ind), _fmt_len(cell)))
+    else:
+        print("cell size: %s (given)" % _fmt_len(cell))
+    dc = HZ.critical_tube_diameter(cell)
+    print("tube diameter / lambda = %.2f;  the 13 lambda rule asks for d >= %s: %s"
+          % (D / cell, _fmt_len(dc), "satisfied" if D >= dc else "NOT satisfied (the detonation may fail in this tube)"))
+    lo_w, hi_w = CS.critical_channel_width(cell)
+    print("a rectangular channel / planar model needs a width of about 3-6 lambda = %s to %s (the 13 lambda rule is for round tubes)"
+          % (_fmt_len(lo_w), _fmt_len(hi_w)))
+    print("tube length / lambda = %.1f;  DDT-type criterion L >= 7 lambda = %s: %s"
+          % (L / cell, _fmt_len(HZ.ddt_size_limit(cell)), "satisfied" if L >= HZ.ddt_size_limit(cell) else "not satisfied"))
+    print("  (a detonation initiated directly by a strong source needs no DDT run-up; with weak ignition the run-up adds to the tube length)")
+    if "t_fill" in cyc:
+        print("fill: velocity %g m/s -> %.4g s to sweep the tube" % (args.fill_velocity, cyc["t_fill"]))
+    if "frequency" in cyc:
+        print("cycle: detonation %.4g s + blow-down %.4g s + fill %.4g s = %.4g s -> up to %.4g Hz"
+              % (cyc["t_det"], args.blowdown, cyc["t_fill"], cyc["period"], cyc["frequency"]))
+    if args.impulse:
+        m = cyc["mass"]
+        print("impulse per pulse %.5g N s: Isp (whole charge) = %.1f s" % (args.impulse, args.impulse / (m * PR.G0)))
+        if args.fuel:
+            names = args.fuel.split(",")
+            yf = sum(s.Y[th.index[n]] for n in names if n in th.index)
+            if yf > 0:
+                print("                              Isp (fuel only: %s, mass fraction %.4g) = %.1f s" % (args.fuel, yf, args.impulse / (m * yf * PR.G0)))
+        if "frequency" in cyc:
+            print("average thrust at %.4g Hz: %.5g N" % (cyc["frequency"], args.impulse * cyc["frequency"]))
+        elif args.frequency:
+            print("average thrust at %g Hz: %.5g N" % (args.frequency, args.impulse * args.frequency))
+    return 0
+
+
 def cj_speed_of_case(case, tname, cell):
     """D_CJ of the mixture in one cell of a *result* directory (used by 'post front --cj')."""
     s = Setup()
@@ -600,7 +856,8 @@ def build_parser():
     ap = argparse.ArgumentParser(prog="nativefoam calc", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["mixture", "equilibrium", "cj", "znd", "ignition", "budget",
-                                     "cellsize", "blast", "bleve", "mixing", "flammability", "vce"])
+                                     "cellsize", "blast", "bleve", "mixing", "flammability", "vce",
+                                     "nozzle", "rocket", "oxfuel", "pde"])
     ap.add_argument("case", nargs="?", help="case directory or case.py")
     ap.add_argument("--mechanism", help="built-in mechanism name (without a CASE)")
     ap.add_argument("--species", help="comma list: use this sub-mechanism")
@@ -626,7 +883,7 @@ def build_parser():
     g.add_argument("--efficiency", type=float, default=None, help="fraction of the energy that becomes blast (default 1; BLEVE: fluid value)")
     g.add_argument("--vessel-p", type=float, help="blast: absolute pressure of a bursting gas vessel [Pa]")
     g.add_argument("--vessel-v", type=float, help="blast: vessel volume [m3]")
-    g.add_argument("--gamma", type=float, default=1.4, help="blast: gas gamma for the Brode energy / hot sphere (default 1.4)")
+    g.add_argument("--gamma", type=float, default=None, help="blast: gas gamma for the Brode energy / hot sphere (default 1.4); nozzle: ideal-gas gamma")
     g.add_argument("--radius", type=float, help="blast: radius of the hot sphere in the CFD mesh [m]")
     g.add_argument("--symmetry", type=float, default=1.0, help="blast: 1/this of the sphere is in the domain (8 = octant)")
     g.add_argument("--surface", action="store_true", help="blast: surface burst (W x 1.8)")
@@ -664,6 +921,41 @@ def build_parser():
     g.add_argument("--uel", type=float, help="mixing: upper explosive limit [vol%]")
     g.add_argument("--emit-regions", type=float, metavar="T", help="mixing: print case.py regions for the column at time T [s]")
     g.add_argument("--gas", help="mixing: species name of the released gas (H2 CH4 C2H6 C3H8 C2H4 C2H2 CO NH3 CH3OH): its handbook LEL/UEL are used when --lel/--uel are not given; --emit-regions default H2")
+    g = ap.add_argument_group("nozzle / rocket / oxfuel / pde")
+    g.add_argument("--expansion", choices=["equilibrium", "frozen", "ideal"], default="equilibrium",
+                   help="nozzle: shifting equilibrium (default), frozen composition, or constant-gamma ideal gas")
+    g.add_argument("--pc", type=float, help="nozzle: chamber pressure [Pa]")
+    g.add_argument("--Tt", type=float, help="nozzle: chamber (total) temperature [K] for an ideal gas without a CASE")
+    g.add_argument("--R", type=float, help="nozzle: gas constant [J/(kg K)] for an ideal gas without a CASE")
+    g.add_argument("--p0", type=float, help="nozzle: ambient pressure [Pa] (default 101325; 0 = vacuum)")
+    g.add_argument("--eps", type=float, help="nozzle: exit / throat area ratio")
+    g.add_argument("--pe", type=float, help="nozzle: exit pressure [Pa]")
+    g.add_argument("--optimum", action="store_true", help="nozzle: exit pressure = ambient pressure")
+    g.add_argument("--ambient", type=lambda t: [float(v) for v in t.split(",")], help="nozzle: ambient pressures [Pa] for the optimum area ratio table")
+    g.add_argument("--At", type=float, help="nozzle: throat area [m2]")
+    g.add_argument("--thrust", type=float, help="nozzle: required thrust [N] (sets the throat area); rocket: engine thrust [N]")
+    g.add_argument("--mdot", type=float, help="nozzle: required mass flow [kg/s] (sets the throat area)")
+    g.add_argument("--contraction", type=float, default=4.0, help="nozzle: chamber / throat area ratio (default 4)")
+    g.add_argument("--lstar", type=float, help="nozzle: characteristic length L* = chamber volume / throat area [m]")
+    g.add_argument("--converge-angle", type=float, default=30.0, help="nozzle: convergent half angle [deg] (default 30)")
+    g.add_argument("--half-angle", type=float, default=15.0, help="nozzle: divergent cone half angle [deg] (default 15)")
+    g.add_argument("--angles", type=lambda t: [float(v) for v in t.split(",")], help="nozzle: half angles [deg] of the sweep")
+    g.add_argument("--max-length", type=float, help="nozzle: longest divergent section allowed [m]")
+    g.add_argument("--lambda-min", type=float, help="nozzle: smallest divergence efficiency accepted")
+    g.add_argument("--isp", type=float, help="rocket: specific impulse [s]")
+    g.add_argument("--dv", type=float, help="rocket: velocity increment [m/s]")
+    g.add_argument("--m0", type=float, help="rocket: initial mass [kg]")
+    g.add_argument("--mf", type=float, help="rocket: final mass [kg]")
+    g.add_argument("--structure-fraction", type=float, help="rocket: structure / (structure + propellant) of the stage")
+    g.add_argument("--oxidizer", default="O2", help="oxfuel: O2 (liquid oxygen, default) or air")
+    g.add_argument("--phi", type=float, default=1.0, help="oxfuel: equivalence ratio (default 1)")
+    g.add_argument("--fill", type=float, default=1.0, help="pde: fraction of the tube filled with the charge (default 1)")
+    g.add_argument("--fill-velocity", type=float, help="pde: velocity of the fresh charge [m/s]")
+    g.add_argument("--blowdown", type=float, help="pde: blow-down time [s] (with --fill-velocity gives the frequency)")
+    g.add_argument("--frequency", type=float, help="pde: pulse frequency [Hz]")
+    g.add_argument("--impulse", type=float, help="pde: impulse of one pulse [N s] (from `post thrust`)")
+    g.add_argument("--fuel", help="pde: fuel species (comma list) for the fuel-based Isp")
+    g.add_argument("--cell-size", type=float, help="pde: detonation cell size [m] instead of factor x induction length")
     return ap
 
 
@@ -681,6 +973,12 @@ def main(argv=None):
             args.T = None
         if args.what == "vce":
             return cmd_vce(args)
+        if args.what == "rocket":
+            return cmd_rocket(args)
+        if args.what == "oxfuel":
+            return cmd_oxfuel(args)
+        if args.what == "nozzle":
+            return cmd_nozzle(args)
         if args.what in ("blast", "bleve", "mixing"):
             if args.what == "blast":
                 if args.efficiency is None:
@@ -690,7 +988,7 @@ def main(argv=None):
         s = setup(args)
         fn = {"mixture": cmd_mixture, "equilibrium": cmd_equilibrium, "cj": cmd_cj, "znd": cmd_znd,
               "ignition": cmd_ignition, "budget": cmd_budget, "cellsize": cmd_cellsize,
-              "flammability": cmd_flammability}[args.what]
+              "flammability": cmd_flammability, "pde": cmd_pde}[args.what]
         return fn(s, args)
     except (NativeFoamError, ValueError) as e:
         sys.stderr.write("nativefoam calc: error: %s\n" % e)

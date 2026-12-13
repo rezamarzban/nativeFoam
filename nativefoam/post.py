@@ -6,6 +6,7 @@
     nativefoam post probe      CASE --at x,y,z          time series at the cell nearest to a point
     nativefoam post profile    CASE --from a --to b     values along a line at one time
     nativefoam post integrals  CASE                     mass, species masses, momentum, kinetic energy
+    nativefoam post thrust     CASE --patches a,b,..    thrust, impulse and specific impulse from the wall pressure forces
     nativefoam post csv        CASE --time T            all cells of one time as CSV
 
 CASE is the generated case directory (or the directory that contains ``foam/``).  Every command takes
@@ -299,6 +300,101 @@ def cmd_integrals(case, args):
     return 0
 
 
+def _patch_forces(case, names):
+    """Outward area vector [m2] of every face of each named boundary patch: {patch: [(owner cell, (Sx, Sy, Sz))]}."""
+    mesh = case.mesh
+    pts = mesh.points
+    out = {}
+    avail = dict((n, (sf, nf)) for n, _, sf, nf in mesh.patches)
+    for name in names:
+        if name not in avail:
+            raise NativeFoamError("no patch '%s' (patches: %s)" % (name, ", ".join(sorted(avail))))
+        sf, nf = avail[name]
+        faces = []
+        for f in range(sf, sf + nf):
+            ids = mesh.faces[f]
+            p0 = pts[ids[0]]
+            sx = sy = sz = 0.0
+            for k in range(1, len(ids) - 1):
+                a, b = pts[ids[k]], pts[ids[k + 1]]
+                ux, uy, uz = a[0] - p0[0], a[1] - p0[1], a[2] - p0[2]
+                vx, vy, vz = b[0] - p0[0], b[1] - p0[1], b[2] - p0[2]
+                sx += 0.5 * (uy * vz - uz * vy)
+                sy += 0.5 * (uz * vx - ux * vz)
+                sz += 0.5 * (ux * vy - uy * vx)
+            faces.append((mesh.owner[f], (sx, sy, sz)))
+        out[name] = faces
+    return out
+
+
+def cmd_thrust(case, args):
+    """Axial force of the pressure on the listed wall patches, integrated over time.
+    Thrust = -(force of the gas on the walls) projected on the exhaust direction; p_owner-cell is used as the face pressure."""
+    names = [n for n in args.patches.split(",") if n]
+    forces = _patch_forces(case, names)
+    ax = "xyz".index(args.exhaust)
+    sign = -1.0 if args.reverse else 1.0
+    direction = ("-" if args.reverse else "+") + args.exhaust
+    sel = _times(case, args)
+    p0, scale = args.p0, args.scale
+    header = ["time", "thrust"] + ["F_" + n for n in names] + ["impulse"]
+    rows, imp, prev = [], 0.0, None
+    for t, d in sel:
+        p = case.get("p", d)
+        per = []
+        for n in names:
+            fx = sum((p[c] - p0) * S[ax] for c, S in forces[n])
+            per.append(-sign * fx * scale)            # force on the engine along the exhaust-opposite direction
+        thr = sum(per)
+        if prev is not None:
+            imp += 0.5 * (thr + prev[1]) * (t - prev[0])
+        prev = (t, thr)
+        rows.append([t, thr] + per + [imp])
+    table(header, rows)
+    peak = max(rows, key=lambda r: r[1])
+    print("\npatches %s; exhaust direction %s; ambient pressure %g Pa; scale factor %g (a half-section model: use 2, a mesh of thickness t for depth H: H / t)"
+          % (", ".join(names), direction, p0, scale))
+    print("peak thrust %.6g N at t = %.6g s;  impulse (trapezoid rule, t = %s .. %s) = %.6g N s"
+          % (peak[1], peak[0], rows[0][0], rows[-1][0], imp))
+    areas = dict((n, sum(math.sqrt(S[0] ** 2 + S[1] ** 2 + S[2] ** 2) for _, S in forces[n])) for n in names)
+    print("wetted areas [m2]: %s" % ", ".join("%s %.5g" % (n, a) for n, a in areas.items()))
+    mass = args.charge_mass
+    th = None
+    t0 = sel[0][1]
+    Yf = None
+    if mass is None:
+        try:
+            th = case.thermo
+            p_0, T_0 = case.get("p", t0), case.get("T", t0)
+            Ys = case.mass_fractions(t0)
+            vol = case.volumes
+            m_tot, m_fuel = 0.0, 0.0
+            fuel = [f for f in (args.fuel or "").split(",") if f]
+            for i in range(case.n_cells):
+                rho = p_0[i] * th.mean_W(Ys[i]) / (8314.462618 * T_0[i])
+                m_tot += rho * vol[i]
+                m_fuel += rho * vol[i] * sum(Ys[i][th.index[f]] for f in fuel if f in th.index)
+            mass = m_tot * scale
+            Yf = m_fuel * scale if fuel else None
+            print("charge in the mesh at t = %s: %.6g kg%s" % (t0, mass, (" (of which %s: %.6g kg)" % (args.fuel, Yf)) if Yf else ""))
+        except NativeFoamError as e:
+            print("charge mass not available (%s): give --charge-mass kg" % e)
+            mass = None
+    elif args.fuel:
+        print("charge mass given: %.6g kg (--fuel needs the mesh fields to find the fuel mass: not used)" % mass)
+    if mass:
+        print("specific impulse (whole charge) Isp = I / (m g0) = %.1f s" % (imp / (mass * 9.80665)))
+        if Yf:
+            print("specific impulse (fuel only)   Isp = %.1f s" % (imp / (Yf * 9.80665)))
+    if sel[-1][0] < 1e-300 or abs(rows[-1][1]) > 0.05 * abs(peak[1]):
+        print("NOTE: the thrust at the last time is still %.0f %% of the peak: the pulse is not finished, so the impulse is a lower bound"
+              % (100.0 * abs(rows[-1][1]) / max(abs(peak[1]), 1e-300)))
+    if args.csv:
+        write_csv(args.csv, header, rows)
+        print("wrote %s" % args.csv)
+    return 0
+
+
 def cmd_csv(case, args):
     d = case.resolve_time(args.time)
     names = _fields_arg(case, args.fields, [f for f in case.field_names(d)
@@ -357,6 +453,15 @@ def build_parser():
     p = common(sub.add_parser("integrals", help="mass, momentum, kinetic energy, species masses"))
     p.add_argument("--species", action="store_true", help="also the mass of every species")
     p.set_defaults(fn=cmd_integrals)
+    p = common(sub.add_parser("thrust", help="thrust, impulse and Isp from the pressure on wall patches"))
+    p.add_argument("--patches", required=True, help="comma list of wall patches that carry the engine thrust (e.g. head,convWall,bellWall)")
+    p.add_argument("--p0", type=float, default=101325.0, help="ambient pressure acting on the outside [Pa] (default 101325)")
+    p.add_argument("--exhaust", default="x", choices=["x", "y", "z"], help="axis along which the gas leaves (default x); thrust points the other way")
+    p.add_argument("--reverse", action="store_true", help="the gas leaves towards the NEGATIVE direction of --exhaust")
+    p.add_argument("--scale", type=float, default=1.0, help="multiplier for the forces (half-section model: 2; depth H of a 2-D mesh of thickness t: H / t)")
+    p.add_argument("--charge-mass", type=float, help="propellant mass [kg] for Isp (default: the mass in the mesh at the first time x --scale)")
+    p.add_argument("--fuel", help="fuel species (comma list): also the fuel-only Isp")
+    p.set_defaults(fn=cmd_thrust)
     p = common(sub.add_parser("csv", help="export every cell of one time"), False)
     p.add_argument("--time", default="latest")
     p.add_argument("--fields", help="comma list (default: all scalar fields)")

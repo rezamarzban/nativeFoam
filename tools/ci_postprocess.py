@@ -8,7 +8,7 @@ Everything goes to <foam>/post/: one text file per command, CSV tables, the GIFs
 $GITHUB_STEP_SUMMARY when that is set, so that the result shows on the workflow run page).
 
 Core steps (post info, post history, GIF of p) decide the exit code; the extras (integrals, cell CSV, front,
-centre-line profile, GIFs of T, rho, Umag, Mach and the density gradient) are reported but never fail the run, because
+centre-line profile, thrust of a PDE case with a `head` patch, GIFs of T, rho, Umag, Mach and the density gradient) are reported but never fail the run, because
 some of them do not apply to every case (a front in a case without a shock, ...).
 Used by .github/workflows/tests.yml.  Standard library only.
 """
@@ -67,6 +67,15 @@ def bbox_centre_line(foam):
     return ((min(xs) + inset, yc, zc), (max(xs) - inset, yc, zc))
 
 
+def boundary_patches(foam):
+    """Names of the patches in constant/polyMesh/boundary."""
+    try:
+        txt = open(os.path.join(foam, "constant", "polyMesh", "boundary")).read()
+    except OSError:
+        return []
+    return re.findall(r"^\s+(\w+)\s*\n\s*\{", txt, re.M)
+
+
 def main(argv):
     if len(argv) != 1:
         raise SystemExit(__doc__)
@@ -96,6 +105,12 @@ def main(argv):
                       ["post", "profile", foam, "--from", ",".join("%g" % v for v in line[0]),
                        "--to", ",".join("%g" % v for v in line[1]), "-n", "100", "--fields", "p,T,Umag",
                        "--csv", p("profile.csv")], p("profile.csv")))
+    patches = boundary_patches(foam)
+    if "head" in patches:           # a pulse-detonation engine: wall forces on the thrust surfaces
+        wall = [n for n in ("head", "chamberWall", "convWall", "ductWall", "bellWall") if n in patches]
+        scale = "2" if "symAxis" in patches else "1"
+        steps.append(("post thrust", False,
+                      ["post", "thrust", foam, "--patches", ",".join(wall), "--scale", scale, "--csv", p("thrust.csv")], p("thrust.csv")))
     for fld, cmap in (("T", "inferno"), ("rho", "viridis"), ("Umag", "jet"), ("Mach", "jet"), ("magGradrho", "gray")):
         steps.append(("gif " + fld, False,
                       ["gif", foam, fld, "-o", p(fld + ".gif"), "--cmap", cmap, "--max-frames", "60", "--size", "640"],

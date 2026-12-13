@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 
 from nativefoam import (NativeFoamError, mechanism as M, thermo as TH, kinetics as K,       # noqa: E402
                         equilibrium as EQ, detonation as DT, reactor as RX, cli, calc, post,
-                        animate, gifenc, draw, foamio)
+                        animate, gifenc, draw, foamio, propulsion as PR)
 import synth   # noqa: E402
 
 H2 = ["N2", "H", "H2", "O", "OH", "H2O", "HO2", "H2O2", "O2"]
@@ -648,6 +648,325 @@ class CiPostprocess(unittest.TestCase):
         finally:
             shutil.rmtree(d)
 
+
+
+class PropulsionFormulas(unittest.TestCase):
+    """nativefoam.propulsion: ideal nozzle (the numbers of the `thrust` scripts), real-gas expansion, geometry, rocket equation, O/F."""
+
+    def test_ideal_nozzle_reproduces_the_thrust_script(self):
+        # rocket_numerical.py: pt 7 MPa, Tt 3300 K, p0 101325 Pa, A* 0.05 m2, Ae 0.1 m2, gamma 1.3, R 375
+        r = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, eps=2.0)
+        self.assertAlmostEqual(r["mdot"] * 0.05, 209.94, places=2)
+        self.assertAlmostEqual(r["Me"], 2.13, places=2)
+        self.assertAlmostEqual(r["Te"], 1967.37, delta=0.05)
+        self.assertAlmostEqual(r["pe"], 744242.95, delta=2.0)
+        self.assertAlmostEqual(r["Ve"], 2081.11, delta=0.05)
+        self.assertAlmostEqual(r["F"] * 0.05, 501197.60, delta=1.0)
+        self.assertAlmostEqual(r["CF"] * 7e6, r["F"], delta=1e-6 * r["F"])               # F = CF pt A*
+        self.assertAlmostEqual(r["Isp"], r["F"] / (r["mdot"] * PR.G0), places=9)
+        self.assertGreater(r["Isp_vac"], r["Isp"])
+
+    def test_area_mach_pressure_relations_invert(self):
+        g = 1.25
+        for eps in (1.5, 4.0, 25.0, 100.0):
+            M = PR.mach_from_area_ratio(eps, g)
+            self.assertGreater(M, 1.0)
+            self.assertAlmostEqual(PR.area_ratio(M, g), eps, delta=1e-9 * eps)
+            self.assertAlmostEqual(PR.mach_from_pressure_ratio(PR.pressure_ratio(M, g), g), M, places=9)
+        Ms = PR.mach_from_area_ratio(2.0, g, supersonic=False)
+        self.assertLess(Ms, 1.0)
+        self.assertAlmostEqual(PR.area_ratio(Ms, g), 2.0, delta=1e-9)
+        self.assertEqual(PR.mach_from_area_ratio(1.0, g), 1.0)
+        with self.assertRaises(NativeFoamError):
+            PR.mach_from_area_ratio(0.5, g)
+
+    def test_optimum_expansion_matches_ambient_pressure(self):
+        eps = PR.optimum_area_ratio(7e6, 101325.0, 1.3)
+        r = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, eps=eps)
+        self.assertAlmostEqual(r["pe"], 101325.0, delta=1.0)
+        # that is the maximum of the thrust over the area ratio
+        lo = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, eps=eps * 0.8)["CF"]
+        hi = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, eps=eps * 1.25)["CF"]
+        self.assertGreater(r["CF"], lo)
+        self.assertGreater(r["CF"], hi)
+        r2 = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, pe=101325.0)
+        self.assertAlmostEqual(r2["eps"], eps, delta=1e-9 * eps)
+
+    def test_characteristic_velocity(self):
+        # c* = pt A* / mdot for the choked flow
+        g, R, Tt = 1.2, 400.0, 3000.0
+        r = PR.ideal_nozzle(5e6, Tt, 0.0, g, R, eps=10.0)
+        self.assertAlmostEqual(r["cstar"], 5e6 / r["mdot"], delta=1e-6)
+        self.assertAlmostEqual(r["Isp"], r["Isp_vac"], places=9)                  # vacuum: the same number
+
+    def test_entropy_differential(self):
+        mech = M.load("NH3-33").subset(H2)
+        th = TH.Thermo(mech)
+        Y = th.dict_to_Y({"H2": 2, "O2": 1, "N2": 3.76})
+        X = th.Y_to_X(Y)
+        T, p = 1500.0, 2e5
+        dT, dp = 1.0, 100.0
+        ds = PR.entropy(th, T + dT, p + dp, X) - PR.entropy(th, T, p, X)
+        self.assertAlmostEqual(ds, th.cp(T, Y) * dT / T - th.R_mix(Y) * dp / p, delta=2e-3 * abs(th.cp(T, Y) * dT / T))
+
+    def test_real_gas_nozzle_h2_o2(self):
+        mech = M.load("NH3-33").subset(H2)
+        th = TH.Thermo(mech)
+        eq = EQ.Equilibrium(th)
+        Y = th.dict_to_Y({"H2": 1 / 2.016, "O2": 6 / 31.998})                      # O/F = 6 by mass
+        res = {}
+        for mode in (True, False):
+            ch = PR.Chamber(th, eq, Y, 300.0, 7e6, equilibrium=mode)
+            res[mode] = PR.real_nozzle(ch, 101325.0, eps=10.0)
+            r = res[mode]
+            self.assertAlmostEqual(ch.Tc, 3598.0, delta=40.0)                      # adiabatic flame temperature at 70 bar
+            self.assertAlmostEqual(r["eps"], 10.0, delta=1e-6)
+            self.assertAlmostEqual(r["F"], r["mdot"] * r["Ve"] + (r["pe"] - 101325.0) * 10.0, delta=1e-6 * r["F"])
+            e = r["exit"]                                                            # isentropic: same entropy as the chamber
+            self.assertAlmostEqual(PR.entropy(th, e["T"], e["p"], e["X"]), ch.sc, delta=1e-6 * abs(ch.sc))
+            self.assertAlmostEqual(r["throat"]["V"] ** 2 / 2.0, ch.state.h - r["throat"]["h"], delta=1e-6 * ch.state.h)
+        self.assertGreater(res[True]["Isp"], res[False]["Isp"])                    # shifting equilibrium recovers recombination heat
+        self.assertGreater(res[True]["cstar"], res[False]["cstar"])
+        self.assertAlmostEqual(res[True]["cstar"], 2363.0, delta=60.0)             # H2/O2 at O/F 6, 70 bar: c* about 2.36 km/s
+        self.assertGreater(res[True]["Isp_vac"], 400.0)
+        with self.assertRaises(NativeFoamError):
+            PR.real_nozzle(PR.Chamber(th, eq, Y, 300.0, 7e6, equilibrium=False), 101325.0, eps=1e6)
+
+    def test_nozzle_geometry(self):
+        self.assertAlmostEqual(PR.divergence_efficiency(15.0), 0.98296, places=5)
+        self.assertEqual(PR.divergence_efficiency(0.0), 1.0)
+        for lam in (0.99, 0.98, 0.95):
+            self.assertAlmostEqual(PR.divergence_efficiency(PR.angle_for_efficiency(lam)), lam, places=12)
+        with self.assertRaises(NativeFoamError):
+            PR.angle_for_efficiency(0.3)
+        Rt, Re = 0.05, 0.2
+        L = PR.conical_length(Rt, Re, 15.0)
+        self.assertAlmostEqual(L, 0.15 / math.tan(math.radians(15.0)), places=12)
+        self.assertAlmostEqual(PR.bell_length(Rt, Re), 0.8 * L, places=12)
+        self.assertAlmostEqual(PR.diameter(math.pi * 0.25 ** 2), 0.5, places=12)
+        # truncated-cone volume against numerical integration
+        Rc, beta = 0.1, 30.0
+        Lc = PR.convergent_length(Rc, Rt, beta)
+        n, v = 20000, 0.0
+        for i in range(n):
+            x = (i + 0.5) / n * Lc
+            v += math.pi * (Rc - (Rc - Rt) * x / Lc) ** 2 * Lc / n
+        self.assertAlmostEqual(PR.convergent_volume(Rc, Rt, beta), v, delta=1e-6 * v)
+        At, Ac = math.pi * Rt ** 2, math.pi * Rc ** 2
+        Lcyl, Vc = PR.chamber_length(1.0, At, Ac, Rc, Rt, beta)
+        self.assertAlmostEqual(Vc, 1.0 * At, places=12)
+        self.assertAlmostEqual(Lcyl * Ac + PR.convergent_volume(Rc, Rt, beta), Vc, places=12)
+        with self.assertRaises(NativeFoamError):
+            PR.chamber_length(0.01, At, Ac, Rc, Rt, beta)
+
+    def test_rocket_equation(self):
+        mr = PR.mass_ratio(9500.0, 300.0)
+        self.assertAlmostEqual(PR.delta_v(300.0, 1000.0 * mr, 1000.0), 9500.0, places=6)
+        self.assertAlmostEqual(PR.final_mass(1000.0 * mr, 9500.0, 300.0), 1000.0, places=9)
+        # the thrust scripts take g0 = 9.81
+        self.assertAlmostEqual(1000.0 * PR.mass_ratio(9500.0, 300.0, g0=9.81), 1000.0 * math.exp(9500.0 / 2943.0), places=6)
+        self.assertLess(PR.payload_fraction(9500.0, 300.0, 0.1), 0.0)               # single stage cannot reach LEO with 10 % structure
+        self.assertAlmostEqual(PR.payload_fraction(3000.0, 300.0, 0.1), math.exp(-3000.0 / (300.0 * PR.G0)) * 1.1 - 0.1, places=12)
+
+    def test_stoichiometric_oxidiser_fuel_ratio(self):
+        r = PR.stoichiometric_of("C3H8")
+        self.assertAlmostEqual(r["a"], 5.0)
+        self.assertAlmostEqual(r["OF_O2"], 3.628, delta=0.005)                       # the README of `thrust` quotes 3.64 (rounded masses)
+        self.assertAlmostEqual(PR.stoichiometric_of("H2")["OF_O2"], 7.937, delta=0.002)
+        self.assertAlmostEqual(PR.stoichiometric_of("CH4")["OF_O2"], 3.989, delta=0.005)
+        self.assertAlmostEqual(PR.stoichiometric_of("CH3OH")["OF_O2"], 1.498, delta=0.003)
+        self.assertAlmostEqual(PR.stoichiometric_of("C2H5OH")["OF_O2"], 2.084, delta=0.003)
+        self.assertAlmostEqual(PR.stoichiometric_of("C8H18")["OF_O2"], 3.502, delta=0.005)
+        self.assertAlmostEqual(PR.stoichiometric_of("CH4")["AF_air"], 17.12, delta=0.02)
+        self.assertAlmostEqual(PR.stoichiometric_of("C3H8", "O2", 0.8)["OF"], 3.628 / 0.8, delta=0.01)
+        self.assertAlmostEqual(PR.stoichiometric_of("CH1.95")["OF_O2"], 3.40, delta=0.02)    # RP-1 like
+        self.assertEqual(PR.parse_formula("C2H5OH"), {"C": 2.0, "H": 6.0, "O": 1.0})
+        for bad in ("", "C3H8x", "Xx2", "co2"):
+            with self.assertRaises(NativeFoamError):
+                PR.parse_formula(bad)
+        with self.assertRaises(NativeFoamError):
+            PR.stoichiometric_of("CO2")                                              # no oxygen needed
+
+    def test_pde_cycle_bookkeeping(self):
+        c = PR.pde_cycle(0.85, 0.05, 0.5, 0.8, 1980.0, fill_velocity=50.0, blowdown_time=2e-3)
+        self.assertAlmostEqual(c["volume"], math.pi / 4 * 0.05 ** 2 * 0.5, places=12)
+        self.assertAlmostEqual(c["mass"], 0.85 * c["volume"] * 0.8, places=12)
+        self.assertAlmostEqual(c["t_det"], 0.5 * 0.8 / 1980.0, places=12)
+        self.assertAlmostEqual(c["t_fill"], 0.01, places=12)
+        self.assertAlmostEqual(c["period"], c["t_det"] + 2e-3 + 0.01, places=12)
+        self.assertAlmostEqual(c["frequency"], 1.0 / c["period"], places=9)
+        self.assertNotIn("frequency", PR.pde_cycle(0.85, 0.05, 0.5, 1.0, 1980.0, fill_velocity=50.0))
+
+
+class PropulsionCli(unittest.TestCase):
+    def test_nozzle_ideal_gas_of_the_thrust_script(self):
+        rc, out = quiet(calc.main, ["nozzle", "--pc", "7e6", "--Tt", "3300", "--gamma", "1.3", "--R", "375", "--eps", "2",
+                                    "--At", "0.05"])
+        self.assertEqual(rc, 0)
+        self.assertIn("mass flow 209.94 kg/s", out)
+        self.assertIn("thrust 5.012e+05 N", out)
+        self.assertIn("under-expanded", out)
+        self.assertIn("divergence efficiency 0.9830", out)
+        self.assertIn("half angle sweep", out)
+
+    def test_nozzle_angle_constraints(self):
+        rc, out = quiet(calc.main, ["nozzle", "--pc", "7e6", "--Tt", "3300", "--gamma", "1.3", "--R", "375", "--eps", "30",
+                                    "--p0", "101325", "--thrust", "1e5", "--lambda-min", "0.98", "--max-length", "0.5",
+                                    "--ambient", "101325,20000", "--lstar", "1.0"])
+        self.assertEqual(rc, 0)
+        self.assertIn("lambda >= 0.98 needs a half angle <= 16.26 deg", out)
+        self.assertIn("a length limit of 0.5 m needs a half angle >=", out)
+        self.assertIn("optimum Ae/A* for an ambient pressure of 101325 Pa", out)
+        self.assertIn("WARNING: p_e / p_0 < 0.4", out)
+        self.assertIn("L* = 1 m", out)
+
+    def test_nozzle_real_gas_frozen_and_equilibrium(self):
+        base = ["nozzle", "--mechanism", "NH3-33", "--species", ",".join(H2), "--composition", "H2:0.49603,O2:0.18751",
+                "--pc", "7e6", "--eps", "10"]
+        rc, fro = quiet(calc.main, base + ["--expansion", "frozen"])
+        self.assertEqual(rc, 0)
+        rc, eqm = quiet(calc.main, base + ["--expansion", "equilibrium"])
+        rc2, idl = quiet(calc.main, base + ["--expansion", "ideal"])
+        self.assertEqual((rc, rc2), (0, 0))
+        self.assertIn("frozen-flow nozzle", fro)
+        self.assertIn("equilibrium-flow nozzle", eqm)
+        self.assertIn("ideal-gas nozzle", idl)
+
+        def isp(t):
+            return float(t.split("Isp = ")[1].split(" s")[0])
+        self.assertGreater(isp(eqm), isp(fro))
+        self.assertAlmostEqual(isp(idl), isp(fro), delta=0.1 * isp(fro))              # three models, same order of magnitude
+
+    def test_nozzle_errors(self):
+        for argv in (["nozzle"], ["nozzle", "--pc", "7e6"], ["nozzle", "--pc", "7e6", "--Tt", "3000", "--gamma", "1.2", "--R", "400"],
+                     ["nozzle", "--pc", "7e6", "--Tt", "3000", "--gamma", "1.2", "--R", "400", "--eps", "5", "--pe", "1e5"],
+                     ["nozzle", "--pc", "7e6", "--Tt", "3000", "--gamma", "1.2", "--R", "400", "--optimum", "--p0", "0"],
+                     ["nozzle", "--pc", "7e6", "--Tt", "3000", "--gamma", "1.2", "--R", "400", "--eps", "0.5"]):
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf), contextlib.redirect_stdout(io.StringIO()):
+                rc = calc.main(argv)
+            self.assertEqual(rc, 2, argv)
+
+    def test_rocket_and_oxfuel_cli(self):
+        rc, out = quiet(calc.main, ["rocket", "--isp", "300", "--dv", "3000", "--m0", "10000", "--structure-fraction", "0.1",
+                                    "--thrust", "250000"])
+        self.assertEqual(rc, 0)
+        self.assertIn("mass ratio m0 / mf = 2.7724", out)
+        self.assertIn("burn time", out)
+        self.assertIn("payload fraction", out)
+        rc, out = quiet(calc.main, ["rocket", "--isp", "300", "--m0", "5000", "--mf", "1000"])
+        self.assertIn("dv = 4734.96 m/s", out)
+        rc, out = quiet(calc.main, ["oxfuel"])
+        self.assertIn("propane (LPG)", out)
+        self.assertIn("3.628", out)
+        rc, out = quiet(calc.main, ["oxfuel", "CH3OH", "--oxidizer", "air", "--phi", "0.5"])
+        self.assertIn("12.858", out)                                                   # 6.429 / 0.5
+        for argv in (["rocket"], ["rocket", "--isp", "300"], ["oxfuel", "C3H8", "--oxidizer", "N2O"], ["oxfuel", "Zz9"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(calc.main(argv), 2, argv)
+
+    def test_pde_cli(self):
+        rc, out = quiet(calc.main, ["pde", os.path.join(EXAMPLES, "pde_h2_air"), "--diameter", "0.05", "--length", "0.075",
+                                    "--fill-velocity", "50", "--blowdown", "3e-4", "--impulse", "0.5", "--fuel", "H2"])
+        self.assertEqual(rc, 0)
+        self.assertIn("charge: mass 0.0001251 kg", out)
+        self.assertIn("D_CJ = 1977.6 m/s", out)
+        self.assertIn("NOT satisfied", out)
+        self.assertIn("up to 544.1 Hz", out)
+        self.assertIn("Isp (whole charge) = 407.6 s", out)
+        self.assertIn("rectangular channel", out)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(calc.main(["pde", os.path.join(EXAMPLES, "pde_h2_air")]), 2)
+
+
+class ThrustPost(unittest.TestCase):
+    """post thrust: pressure forces on wall patches, integrated over time, checked against area x pressure."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = tempfile.mkdtemp()
+        cls.d = os.path.join(cls.root, "pde")
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.run([os.path.join(EXAMPLES, "pde_h2_air"), "-o", cls.d, "--force"])
+        with open(os.path.join(cls.d, "0", "p")) as f:
+            base = f.read()
+        n = foamio.Case(cls.d).n_cells
+        for t, val in ((1e-4, 201325.0), (2e-4, 301325.0), (3e-4, 101325.0)):
+            os.makedirs(os.path.join(cls.d, "%g" % t))
+            head = base[:base.index("internalField")]
+            with open(os.path.join(cls.d, "%g" % t, "p"), "w") as f:
+                f.write(head + "internalField   uniform %g;\n" % val)
+        cls.case = foamio.Case(cls.d)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.root)
+
+    def head_area(self):
+        a = post._patch_forces(self.case, ["head"])["head"]
+        return a, sum(math.sqrt(S[0] ** 2 + S[1] ** 2 + S[2] ** 2) for _, S in a)
+
+    def test_head_force_is_overpressure_times_area(self):
+        faces, area = self.head_area()
+        self.assertAlmostEqual(area, 0.025 * (self.case.bbox()[2][1] - self.case.bbox()[2][0]), delta=1e-9)
+        out = os.path.join(self.root, "h.csv")
+        rc, text = quiet(post.main, ["thrust", self.d, "--patches", "head", "--csv", out])
+        self.assertEqual(rc, 0)
+        with open(out) as f:
+            rows = [l.split(",") for l in f.read().strip().split("\n")[1:]]
+        thr = [float(r[1]) for r in rows]
+        self.assertAlmostEqual(thr[0], (3e6 - 101325.0) * area, delta=1e-6 * 3e6 * area)     # t = 0: the 3 MPa ignition slab touches the head
+        # time 1e-4: dp = 1e5 on the head: thrust = dp * area in the exhaust (+x) opposite direction -> positive
+        self.assertAlmostEqual(thr[1], 1e5 * area, delta=1e-6 * 1e5 * area)
+        self.assertAlmostEqual(thr[2], 2e5 * area, delta=1e-6 * 2e5 * area)
+        self.assertAlmostEqual(thr[3], 0.0, places=6)
+        # impulse by the trapezoid rule
+        imp = 0.5 * (thr[0] + thr[1]) * 1e-4 + 0.5 * (thr[1] + thr[2]) * 1e-4 + 0.5 * (thr[2] + thr[3]) * 1e-4
+        self.assertAlmostEqual(float(rows[-1][-1]), imp, delta=1e-9 * abs(imp) + 1e-12)
+        self.assertIn("peak thrust", text)
+
+    def test_converging_wall_pushes_the_other_way_and_scale(self):
+        rc, text = quiet(post.main, ["thrust", self.d, "--patches", "head,convWall,bellWall,chamberWall", "--tmin", "1e-4", "--tmax", "1e-4"])
+        self.assertEqual(rc, 0)
+        faces = post._patch_forces(self.case, ["head", "convWall", "bellWall", "chamberWall"])
+        fx = dict((n, sum(S[0] for _, S in f)) for n, f in faces.items())
+        self.assertLess(fx["head"], 0.0)                                         # outward normal of the head points to -x
+        self.assertGreater(fx["convWall"], 0.0)                                  # the converging wall faces the exhaust
+        self.assertLess(fx["bellWall"], 0.0)                                     # the flared wall faces the head
+        self.assertAlmostEqual(fx["chamberWall"], 0.0, delta=1e-12)              # a straight wall carries no axial force
+        total = -1e5 * sum(fx[n] for n in ("head", "convWall", "bellWall", "chamberWall"))
+        self.assertIn("%.6g" % total, text)
+        rc, text2 = quiet(post.main, ["thrust", self.d, "--patches", "head,convWall,bellWall", "--tmin", "1e-4", "--tmax", "1e-4",
+                                      "--scale", "2", "--reverse"])
+        self.assertIn("exhaust direction -x", text2)
+        self.assertIn("%.6g" % (-2.0 * total), text2)                            # reversed exhaust direction flips the sign, scale doubles it
+
+    def test_specific_impulse_from_the_charge(self):
+        rc, text = quiet(post.main, ["thrust", self.d, "--patches", "head", "--charge-mass", "0.001"])
+        self.assertIn("Isp = I / (m g0)", text)
+        self.assertIn("specific impulse (whole charge)", text)
+        rc, text = quiet(post.main, ["thrust", self.d, "--patches", "head", "--fuel", "H2", "--tmin", "0", "--tmax", "3e-4"])
+        self.assertIn("charge in the mesh at t = 0", text)
+        self.assertIn("specific impulse (fuel only)", text)
+        # mass of the charge = density x volume of the mesh
+        th = self.case.thermo
+        Ys = self.case.mass_fractions("0")
+        p0f, T0f, vol = self.case.get("p", "0"), self.case.get("T", "0"), self.case.volumes
+        m = sum(p0f[i] * th.mean_W(Ys[i]) / (8314.462618 * T0f[i]) * vol[i] for i in range(self.case.n_cells))
+        self.assertAlmostEqual(float(text.split("charge in the mesh at t = 0: ")[1].split(" kg")[0]), m, delta=2e-3 * m)
+
+    def test_errors(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(post.main(["thrust", self.d, "--patches", "nosuchpatch"]), 2)
+
+    def test_ci_step_finds_the_thrust_patches(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ci_postprocess", os.path.join(ROOT, "tools", "ci_postprocess.py"))
+        ci = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ci)
+        names = ci.boundary_patches(self.case.dir)
+        for n in ("head", "chamberWall", "convWall", "ductWall", "bellWall", "symAxis", "outlet"):
+            self.assertIn(n, names)
 
 
 class CellSizeGavrikov(unittest.TestCase):

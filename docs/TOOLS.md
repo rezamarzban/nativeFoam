@@ -26,8 +26,12 @@ Overrides for any case: `--T`, `--p`, `--composition H2:2,O2:1,N2:3.76`, `--spec
 | `mixing --length L [--x0 f]` | Gr, Sc, Sh, diffusion and convective mixing times of a gas release in a column; with `--x0` the diffusion profile at `--times`, the flammable span between `--lel` and `--uel` (or, with `--gas NAME`, the handbook limits of that gas), and `--emit-regions T` prints layered `regions` (composition per box) for a stratified `case.py` |
 | `flammability [CASE]` | **LEL / UEL** (vol % fuel in air) of the mixture of the case or of `--composition`: handbook limits of H2, CH4, C2H6, C3H8, C2H4, C2H2, CO, NH3, CH3OH, **Le Chatelier's rule** for fuel mixtures, Jones's rule of thumb (0.55 and 3.5 C_st), the Zabetakis / Burgess-Wheeler **temperature correction** (`--T`, with the net heat of combustion taken from the thermo data) and the hydrocarbon **pressure rule** for the UEL (`--p` > 1 atm); says whether the mixture is inside the range, below the LEL or above the UEL, and warns when the oxidiser is not air |
 | `vce` | vapour-cloud burn-up of the `massTransfer` gasoline script: discrete **explosion-feedback** model (`--M-total`, `--M0`, `--growth-factor`), continuous model with fuel limitation, and the buoyant plume (`--B0`, `--alpha-plume`, `--z`) |
+| `nozzle [CASE] --pc P (--eps E \| --pe P \| --optimum)` | **rocket nozzle performance**: mass flow, Mach, exit state, c*, CF, **thrust**, **Isp** (ambient and vacuum), over/under-expansion and a separation warning. `--expansion equilibrium` (default, shifting equilibrium: composition re-solved with `Equilibrium.tp` along the isentrope), `frozen` (composition of the chamber) or `ideal` (constant gamma and R of the closed-form NASA relations; without a CASE: `--Tt --gamma --R`). The chamber is the adiabatic equilibrium state of the reactants of the case at `--pc`. `--ambient 101325,20000` lists the **optimum area ratio** for those pressures. With `--At`, `--thrust` or `--mdot` it also **sizes** the engine: throat, exit and chamber diameters (`--contraction`, `--lstar`, `--converge-angle`), divergent length of a cone (`--half-angle`) and of an 80 % bell, and a **half-angle sweep** (`--angles`) of the divergence efficiency lambda = (1 + cos a)/2, length, thrust and Isp; `--max-length` / `--lambda-min` give the angle that meets a length or efficiency limit |
+| `rocket --isp S` | Tsiolkovsky equation: mass ratio, propellant fraction and initial/final mass for `--dv` (with `--m0` or `--mf`), or `--dv` from `--m0` and `--mf`; payload fraction for a stage with `--structure-fraction`; burn time and thrust-to-weight with `--thrust` |
+| `oxfuel [FORMULAS]` | stoichiometric **oxidiser/fuel mass ratio** with liquid oxygen and with air for fuel formulas (`C3H8,CH3OH`; a table of common fuels without arguments), at equivalence ratio `--phi`, oxidiser `--oxidizer O2\|air` |
+| `pde [CASE] --diameter D --length L` | pulse-detonation tube: charge mass (`--fill` fraction), heat of combustion, D_CJ and detonation time, cell size (factor x induction length or `--cell-size`), **d/lambda against the 13 lambda rule** and the 3-6 lambda channel width, **L/lambda against 7 lambda**; with `--fill-velocity` and `--blowdown` the cycle time and frequency; with `--impulse` (from `post thrust`) the **Isp** (whole charge and, with `--fuel`, fuel only) and the average thrust |
 
-`blast`, `bleve`, `mixing` and `vce` need no case or mechanism; `cellsize` is `znd` plus the formulas of `nativefoam/hazard.py` and `nativefoam/cellsize.py`; `flammability` takes the mixture (and the heat of combustion) from the case or `--composition` with `nativefoam/flammability.py`.
+`blast`, `bleve`, `mixing`, `vce`, `rocket` and `oxfuel` need no case or mechanism; `cellsize` is `znd` plus the formulas of `nativefoam/hazard.py` and `nativefoam/cellsize.py`; `flammability` takes the mixture (and the heat of combustion) from the case or `--composition` with `nativefoam/flammability.py`.
 
 Method notes: equilibrium by element-potential Newton iteration (T >= 400 K); CJ = minimum of the equilibrium
 Hugoniot speed; ZND = steady 1-D conservation equations with the species ODEs integrated by a linearly implicit
@@ -85,6 +89,25 @@ and from the open literature, **for planning a simulation, not for safety design
 * **Not used from RedFluid:** the README's critical expansion ratio sigma* = e^x with x ~ 25 giving 3.7 is inconsistent (e^25 is about 7e10),
   and the table of 49 stoichiometric fuel-air constants lists a lower heat release for propane than for methane; neither was turned into a tool.
 
+### Notes on nozzle, rocket, oxfuel, pde and post thrust
+Equations of the NASA rocket-thrust summary used by the `thrust` scripts (choked mass flow, area-Mach relation, exit state, F = mdot V_e + (p_e - p_0) A_e) are
+implemented in `nativefoam/propulsion.py` and reproduce the script numbers (7 MPa, 3300 K, gamma 1.3, R 375, A_e/A* = 2: 209.94 kg/s per 0.05 m2 of throat, 501 198 N;
+unit test `test_ideal_nozzle_reproduces_the_thrust_script`). Beyond them:
+* **Real-gas expansion.** The expansion is isentropic with the NASA-7 entropy of the mechanism; the exit state is found by Brent iteration on T, with `Equilibrium.tp` at every
+  step in the equilibrium mode. The throat is the point of maximum rho V. For H2/O2 at O/F = 6, 70 bar, reactants at 300 K, this gives T_c = 3598 K, c* = 2363 m/s and, at
+  A_e/A* = 10, Isp = 393 s (ambient) / 428 s (vacuum) in equilibrium against 375 s / 409 s frozen; the usual propellant tables use cryogenic reactants, so use `--T` for the feed temperature.
+  Below 400 K the equilibrium solver is not used: the composition of the 400 K state is kept (frozen) down to 200 K, the limit of the thermodynamic data.
+* **Nozzle geometry.** lambda = (1 + cos a) / 2 is the divergence efficiency of a conical nozzle (a = 15 deg: 0.983); the 80 % bell is 0.8 of the length of the 15-degree cone
+  (Rao's rule); L* = chamber volume / throat area sets the cylindrical chamber length after subtracting the convergent cone. A genuine optimum angle needs a mass or length budget,
+  which is why `--max-length` and `--lambda-min` give the angle that *meets* a limit; a contour designed by the method of characteristics is outside these tools.
+* **What the `thrust` README says that does not hold.** Its table of O/F "with LOX" is not stoichiometric: `calc oxfuel` gives methane 3.99 (table 3.5), methanol 1.50 (4.3),
+  ethanol 2.08 (3.67), octane 3.50 (15.7), diesel 3.48 (14.6); 15.7 and 14.6 are air/fuel ratios (`oxfuel --oxidizer air`: 15.0 and 14.9 for octane and dodecane); propane (3.64 there, 3.628 here) agrees.
+  The scripts use g0 = 9.81 m/s2; the tools use 9.80665 (0.03 % in Isp).
+* **Thrust of a pulse.** `post thrust` integrates the pressure force on the wall patches only (no outlet momentum flux: the gas leaving the open end is accounted for by the
+  pressure on the converging and flared walls and on the head, as in the internal-thrust balance of an engine whose external surfaces see p_0). It uses the cell pressure next to a
+  face, so it is first order; the time resolution of the output limits the impulse integral (`write_every`). An impulse of an unfinished pulse is a lower bound (the command says so).
+  The PDE examples are planar half sections: `--scale 2` doubles the forces for the symmetric engine, and the depth factor of a 2-D mesh (H / thickness) must be applied by you.
+
 ## post: reading results
 | command | result |
 |---|---|
@@ -95,6 +118,7 @@ and from the open literature, **for planning a simulation, not for safety design
 | `profile --from a --to b -n N` | values along a line at one time |
 | `integrals [--species]` | mass, momentum, kinetic energy, species masses versus time (volumes from the mesh) |
 | `csv --time T` | all cells: x, y, z and the scalar fields |
+| `thrust --patches head,convWall,... [--scale k] [--exhaust x\|y\|z] [--reverse] [--p0 P] [--charge-mass kg] [--fuel H2]` | **thrust and impulse** of an engine from the pressure on its wall patches: F = -sum (p - p0) S_x over the faces (S = outward area vector; p = pressure of the cell next to the face), per patch and in total, the **impulse** by the trapezoid rule, the peak thrust and the **specific impulse** I / (m g0) with the charge mass from the mesh at the first time (times `--scale`) or `--charge-mass`, and the fuel-only Isp with `--fuel`. `--scale 2` for a half-section model |
 
 All accept `--tmin --tmax --every` (time selection) and `--csv file`. Derived fields: `Umag`, `Ux/Uy/Uz`, `Mach`.
 Caution: the front detector assumes the undisturbed gas is at the far end and below the threshold; it is a

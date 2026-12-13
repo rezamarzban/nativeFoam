@@ -98,3 +98,10 @@
     ignition slab, no inlet valve, no purge and no refill, and a zeroGradient exit plane instead of the ambient plume. Their 1 mm cells do not resolve the reaction zone of the
     sensitive fuels (hydrogen: 0.2 cells per induction length along the flow), and the 50 mm chamber is smaller than one cell width of ethylene and methane in air, so no
     self-sustained detonation is expected for those two (`docs/PDE.md`). The head-wall pressure impulse is a comparison number, not the engine's thrust.
+31. **The propulsion calculators are first-order design estimates.** `calc nozzle` is a one-dimensional steady expansion (isentropic, no friction, no heat loss, no boundary layer, no
+    divergence beyond lambda = (1 + cos a)/2, no two-phase flow); the equilibrium mode re-solves the composition at every step but not the kinetics of recombination, so reality lies between
+    `--expansion frozen` and `equilibrium`. Below 400 K the equilibrium solver is not used (composition frozen from the 400 K state), and the thermodynamic data end at 200 K, which limits very large area ratios in vacuum.
+    The chamber is adiabatic equilibrium at the given pressure: injector, combustion efficiency and heat loss are not modelled. `--optimum` and the angle table do not know the mass of the nozzle: the "optimum" angle
+    needs a length or efficiency limit from you. None of this has been compared with an engine test or with NASA CEA beyond the order of magnitude (H2/O2: c* 2363 m/s, Isp vacuum 466 s at A_e/A* = 40).
+32. **`post thrust` uses the pressure of the cell next to each wall face** (first order) and only the listed wall patches, so it sees the pressure force of a closed pulse but not the momentum
+    of a steady jet leaving through an open plane; planar half-section meshes need `--scale`. The `thrust` repository's O/F table "with LOX" mixes stoichiometric values with air/fuel ratios (`docs/TOOLS.md`).

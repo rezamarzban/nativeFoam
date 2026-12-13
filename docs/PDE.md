@@ -49,6 +49,22 @@ So the 50 mm engine of these examples can support a detonation of hydrogen-air, 
 (for them use a larger engine, an oxygen-enriched oxidiser, or a sensitised mixture). The ethylene and acetylene cell widths come from GRI-Mech 3.0, outside its design range
 (`KNOWN_ISSUES.md`), and are larger than usually measured. The examples are templates whose point is the setup and the comparison.
 
+## Thrust per pulse and specific impulse
+The wall patches are separate so that every segment's force can be taken: **`post thrust`** integrates the pressure force on the patches you name,
+per patch and in total, over the output times:
+
+    python3 bin/nativefoam post thrust examples/pde_h2_air/foam --patches head,convWall,bellWall --scale 2 --fuel H2 --csv thrust.csv
+
+* thrust of the engine = the force of the gas on the walls along the direction opposite to the exhaust (`--exhaust x`, `--reverse`), with the ambient pressure `--p0` subtracted;
+  the head pushes the engine forward, the converging wall pushes it back, the flared bell pushes it forward again (a straight wall carries no axial force);
+* the **impulse** is the time integral (trapezoid rule over the output times, so `write_every` sets the accuracy) and **Isp = I / (m g0)** uses the charge in the mesh at the
+  first time (the whole engine is filled here); `--fuel H2` also gives the fuel-only Isp; `--scale 2` turns the half section into the symmetric engine;
+* run until the thrust has died away: the command warns if the last output still carries more than 5 % of the peak thrust (the impulse is then a lower bound).
+
+**`calc pde`** adds the planning side for a straight tube (diameter, length, fill fraction): charge mass, heat of combustion, D_CJ, detonation time, d / lambda against the 13 lambda rule
+(round tube) or the 3-6 lambda channel width, L / lambda against 7 lambda, the cycle time and frequency from a fill velocity and a blow-down time, and, from the impulse of `post thrust`, the
+Isp and the average thrust. **`calc nozzle`** gives the steady-flow counterpart for a rocket-type nozzle on the exhaust (c*, CF, Isp, optimum area ratio, throat and exit diameters, divergent length and half-angle trade-off).
+
 ## What is not done yet
-Thrust per pulse and specific impulse with the nozzle/exhaust forces, the optimisation of the chamber diameter and length, the nozzle angle and the exhaust, an axisymmetric model and a
-refill/purge cycle are future work: the patches, the `pde2d` parameters and the `post` commands above are the base for them.
+The optimisation itself is left to you: run the family of cases (chamber length and diameter, converging angle, bell length: `pde2d` parameters) and compare the `post thrust` impulses and Isp; the calculators
+only bound the search space (cell size, 13 lambda, 7 lambda, divergence efficiency). An axisymmetric model, a refill/purge cycle and an ambient plume outside the exit plane are still future work.
