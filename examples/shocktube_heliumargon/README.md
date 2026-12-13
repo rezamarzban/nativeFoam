@@ -19,7 +19,7 @@ cd examples/shocktube_heliumargon/foam && detonationFoam_V2.0 | tee log.solver
 
 **Why the air species?** nativeFoam refuses a sub-mechanism without a single reaction, and the noble gases have none.
 The five air species (`N2 O2 O N NO`) therefore stay in the files with zero mass fraction; `chemistry = "off"` keeps the
-chemistry out of the run. The case works the same without them if you give your own mechanism files.
+chemistry out of the run. The case works the same without them with a custom mechanism (`mechanism = dict(...)`).
 
 **Reference** (`exact.py`, exact Riemann solution, `python3 examples/shocktube_heliumargon/exact.py 4e-4`):
 

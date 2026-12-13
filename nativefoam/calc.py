@@ -301,7 +301,7 @@ def cmd_cellsize(s, args):
         if a != A:
             print("  A = %-5g lambda = %s" % (a, _fmt_len(a * z.x_ind)))
     print("  The factor A varies strongly between mixtures: treat lambda as an order of magnitude and check it")
-    print("  against measured cell sizes of your mixture (e.g. the Caltech detonation database) when you have them.")
+    print("  against measured cell sizes of the mixture (e.g. the Caltech detonation database) when available.")
     gav = None
     if not args.no_gavrikov:
         t0 = time.time()
@@ -320,7 +320,7 @@ def cmd_cellsize(s, args):
             for w in gav["warnings"]:
                 print("  WARNING: %s: the correlation is extrapolated" % w)
             print("  An estimate to a factor of 2-3: it depends on the mechanism and was fitted to detailed-kinetics ZND results, so check it")
-            print("  against a measured cell size of your mixture when you have one.")
+            print("  against a measured cell size of the mixture when one is available.")
             if args.use == "gavrikov":
                 cell = gav["lam"]
     if args.use == "gavrikov" and not gav:
@@ -374,7 +374,7 @@ def _blast_report(E, eff, args, label):
             print("%12g %12.3f %12.4g" % (kpa, Z, Z * w13))
         except NativeFoamError as e:
             print("%12g   %s" % (kpa, e))
-    print("\nscaled distances used by the massTransfer BLEVE script")
+    print("\nscaled distances of common damage thresholds")
     for name, Z in (("glass breakage", 14.5), ("eardrum damage", 3.7), ("lung injury", 2.8)):
         print("  %-15s Z = %-5g p_s = %7.2f kPa   R = %.4g m" % (name, Z, HZ.kinney_graham(Z) * HZ.P_ATM / 1e3, Z * w13))
     for R in args.distance:
@@ -422,7 +422,7 @@ def cmd_blast(args):
         if T_s > 6000.0:
             print("  WARNING: T is above the 6000 K limit of the thermodynamic data; use a larger --radius (or less energy)")
     print("  case.py:  regions = [dict(shape=\"sphere\", center=(0, 0, 0), radius=%.5g, p=%.6g, T=%.1f)]" % (r, p_s, T_s))
-    print("  (gamma = %g is yours to choose; for a combustion kernel use the real mixture's gamma from `calc mixture`)" % gamma)
+    print("  (gamma = %g is a free choice; for a combustion kernel use the real mixture's gamma from `calc mixture`)" % gamma)
     return 0
 
 
@@ -452,8 +452,8 @@ def cmd_bleve(args):
     print("  flash fraction f = cp dT / h_fg        : %.3f   flashed mass %.4g kg   (an overestimate for mixtures)" % (f, f * m))
     print("  superheat energy m cp dT               : %.4g kJ;  blast fraction %g -> blast energy %.4g kJ" % (E / 1e3, eta, eta * E / 1e3))
     mf = f * m
-    print("  fireball (flashed mass %.4g kg)        : D = %.3g m (5.8 m^1/3);  duration %.3g s (Roberts 0.45 m^1/3) to %.3g s (massTransfer 0.9 m^1/4)"
-          % (mf, HZ.fireball_diameter(mf), HZ.fireball_duration_roberts(mf), HZ.fireball_duration_massTransfer(mf)))
+    print("  fireball (flashed mass %.4g kg)        : D = %.3g m (5.8 m^1/3);  duration %.3g s (Roberts 0.45 m^1/3) to %.3g s (power law 0.9 m^1/4)"
+          % (mf, HZ.fireball_diameter(mf), HZ.fireball_duration_roberts(mf), HZ.fireball_duration_power_law(mf)))
     ant = tuple(args.antoine) if args.antoine else d.get("antoine")
     if args.prupt and ant:
         print("  rupture temperature at %g bar (Antoine) : %.1f C" % (args.prupt, HZ.antoine_temperature(args.prupt, *ant) - 273.15))
@@ -484,7 +484,7 @@ def cmd_flammability(s, args):
     ox = mole.get("O2", 0.0) / (mole.get("O2", 0.0) + mole.get("N2", 0.0) + mole.get("AR", 0.0) + mole.get("HE", 0.0) or 1.0)
     airlike = 0.19 <= ox <= 0.23
     print("  O2 / (O2 + N2 + Ar + He) = %.3f: %s" % (ox, "air-like: the limits below apply" if airlike
-                                                   else "NOT air: the limits are for fuel in AIR (21 % O2); in your oxidiser they differ strongly"))
+                                                   else "NOT air: the limits are for fuel in AIR (21 % O2); in the given oxidiser they differ strongly"))
     fuel_n = sum(r["fuels"].values())
     phi = sum(v / fuel_n * nO2_of(k) for k, v in r["fuels"].items()) * fuel_n / mole["O2"] if mole.get("O2") else float("inf")
     print("  equivalence ratio phi = %.3f   (stoichiometric fuel concentration in air %.3g vol %%, %.3g mol O2 per mol fuel)" % (phi, r["cst"], r["nO2"]))
@@ -511,12 +511,12 @@ def cmd_flammability(s, args):
 
 def cmd_vce(args):
     rows = VC.feedback_steps(args.M_total, args.M0, args.growth_factor)
-    print("Vapour-cloud burn-up of %g kg liquid, first ignitable vapour %g kg (models of massTransfer/gasoline_cylinder_VCE.py)" % (args.M_total, args.M0))
+    print("Vapour-cloud burn-up of %g kg liquid, first ignitable vapour %g kg (explosion-feedback and continuous models)" % (args.M_total, args.M0))
     print("\ndiscrete explosion-feedback model, growth factor r = %g, burn time of a mass M: 0.9 M^0.25 s" % args.growth_factor)
     print("  %5s %10s %24s" % ("step", "time [s]", "cumulative burned [kg]"))
     for i, t, c in rows:
         print("  %5d %10.2f %24.2f" % (i, t, c))
-    print("  (the last step is capped by the remaining liquid as in the script, so the sum can exceed the liquid mass slightly)")
+    print("  (the last step is capped by the remaining liquid, so the sum can exceed the liquid mass slightly)")
     t_end, crows = VC.continuous_model(args.M_total, args.M0)
     print("\ncontinuous model with fuel limitation (dm/dt = 1.822 m^0.75 (1 - M/M_total), explicit Euler, dt = 0.1 s)")
     print("  %8s %22s %20s" % ("t [s]", "burning mass m [kg]", "cumulative M [kg]"))
@@ -890,7 +890,7 @@ def build_parser():
     g.add_argument("--overpressure", type=lambda t: [float(v) for v in t.split(",")], default=[5, 10, 20, 35, 70, 100],
                    help="blast: overpressures [kPa], comma list")
     g.add_argument("--distance", type=lambda t: [float(v) for v in t.split(",")], default=[], help="blast: distances [m], comma list")
-    g.add_argument("--fluid", help="bleve: propane or gasoline (property values of the massTransfer script)")
+    g.add_argument("--fluid", help="bleve: propane or gasoline (illustrative property values)")
     g.add_argument("--mass", type=float, help="bleve: liquid mass [kg]")
     g.add_argument("--Tb", type=float, help="bleve: boiling point [C]")
     g.add_argument("--Tc", type=float, help="bleve: critical temperature [C]")
@@ -903,7 +903,7 @@ def build_parser():
     g.add_argument("--beta", type=float, help="bleve: compressibility [1/MPa]")
     g.add_argument("--dT-heat", type=float, help="bleve: heating of the liquid-full vessel [K]")
     g = ap.add_argument_group("vce")
-    g.add_argument("--M-total", type=float, default=7.5, help="vce: liquid mass [kg] (default 7.5, the script)")
+    g.add_argument("--M-total", type=float, default=7.5, help="vce: liquid mass [kg] (default 7.5)")
     g.add_argument("--M0", type=float, default=0.09, help="vce: first ignitable vapour mass [kg] (default 0.09)")
     g.add_argument("--growth-factor", type=float, default=1.257, help="vce: mass growth factor r per feedback step (default 1.257)")
     g.add_argument("--alpha-plume", dest="alpha_plume", type=float, default=0.1, help="vce: plume entrainment coefficient (default 0.1)")

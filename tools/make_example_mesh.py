@@ -2,7 +2,7 @@
 
     python3 tools/make_example_mesh.py            # rewrites every examples/*/mesh.msh
 
-These are *demonstration* meshes made without Gmsh itself.  For your own cases build
+These are *demonstration* meshes made without Gmsh itself.  For other cases build
 the geometry in Gmsh and export 'MSH version 2 ASCII' (or 4.1 ASCII) with physical
 groups: one per boundary patch (its name becomes the patch name) and one for the volume.
 """

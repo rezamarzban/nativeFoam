@@ -12,7 +12,7 @@ detonationFoam_V2.0 | tee log.solver             # serial; keep the log (see sec
 ```
 In the container (OpenFOAM-8 + detonationFoam, linux/arm64):
 ```bash
-docker run -it --rm -v $PWD:/work ghcr.io/rezamarzban/detonationfoam:latest
+docker run -it --rm -v $PWD:/work ghcr.io/<owner>/detonationfoam:latest
 cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ```
 Parallel run (n_procs in `case.py` sets `decomposeParDict`):
@@ -52,7 +52,7 @@ Restart: set `startFrom latestTime;` in `system/controlDict` (and a larger `endT
 ## 3. Looking at the results
 * **ParaView** (on the host): `touch case.foam` in `foam/`, open it with the *OpenFOAM reader*, tick the fields.
   For a parallel run reconstruct first (or choose *Decomposed case*). Copy `foam/` out of the container first.
-* **VTK export** (if the utility exists in your OpenFOAM build): `foamToVTK`.
+* **VTK export** (if the utility exists in the OpenFOAM build): `foamToVTK`.
 * **Python**: the fields are plain text; third-party readers such as `fluidfoam` or `PyFoam` can load them.
   `internalField` is either `uniform <value>` or `nonuniform List<scalar> N ( ... )`.
 * For a 1-D tube the cell index runs along x, so `p` versus `x = (i + 0.5) * L / N` is a profile of the tube.
@@ -83,4 +83,4 @@ grep -c "^Time = " log.solver    # number of time steps
 tail -3 log.solver               # normal end: ends with "End"
 grep -i "nan\|floating point" log.solver   # should print nothing
 ```
-If `ls 1e-06` differs from section 2, please open an issue with the listing: this document is then wrong, not you.
+If `ls 1e-06` differs from section 2, please open an issue with the listing: this document is then wrong, not the run.

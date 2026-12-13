@@ -16,7 +16,7 @@ walls closed (`slip`) the 20-cell tube is effectively a **constant-volume reacto
 python3 bin/nativefoam examples/ignition_tube1d
 cd examples/ignition_tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ```
-The time step follows the Courant limits (acoustic: h = 0.5 mm, c = 800 m/s gives roughly 6e-8 s; the heat release raises c and the step shrinks accordingly); add `max_dt = ...` to `case.py` if you want to force finer steps.
+The time step follows the Courant limits (acoustic: h = 0.5 mm, c = 800 m/s gives roughly 6e-8 s; the heat release raises c and the step shrinks accordingly); add `max_dt = ...` to `case.py` to force finer steps.
 
 **Comparison with `calc ignition`.** The calculator is a *constant-pressure* adiabatic reactor (delay = time of
 maximum dT/dt); the box is *constant-volume*, so the real delay is somewhat shorter and the final temperature and

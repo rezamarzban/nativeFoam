@@ -1,4 +1,4 @@
-# Your own mechanism: a ONE-STEP global reaction for H2-air, read from three OpenFOAM-format files in mech/.
+# A custom mechanism: a ONE-STEP global reaction for H2-air, read from three OpenFOAM-format files in mech/.
 # Same tube and driver as `tube1d` (stoichiometric H2-air, 90 atm / 2000 K on the left 5 mm).
 mesh = "mesh.msh"
 scale = 1

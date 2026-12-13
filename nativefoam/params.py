@@ -185,7 +185,7 @@ def _check_keys(d, allowed, what):
         if k not in allowed:
             hint = difflib.get_close_matches(k, list(allowed), 1)
             raise NativeFoamError("%s: unknown key '%s'%s (allowed: %s)"
-                                  % (what, k, " (did you mean '%s'?)" % hint[0] if hint else "",
+                                  % (what, k, " (closest match: '%s')" % hint[0] if hint else "",
                                      ", ".join(sorted(allowed))))
 
 
@@ -278,7 +278,7 @@ def load(path):
         if k not in SPEC:
             hint = difflib.get_close_matches(k, list(SPEC), 1)
             raise NativeFoamError("unknown parameter '%s'%s. Known parameters: %s"
-                                  % (k, " (did you mean '%s'?)" % hint[0]
+                                  % (k, " (closest match: '%s')" % hint[0]
                                      if hint else "", ", ".join(sorted(SPEC))))
     for k, (default, required) in SPEC.items():
         if k not in env:

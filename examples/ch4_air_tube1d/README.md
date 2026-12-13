@@ -16,7 +16,7 @@ python3 bin/nativefoam examples/ch4_air_tube1d
 cd examples/ch4_air_tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ```
 
-**Initiation.** A 20 mm, 90 atm driver is a small energy source for a gas with a 14 mm induction length; whether it starts a detonation or leaves a decaying shock-flame complex is open (direct initiation of methane-air needs far more energy than the hydrogen examples). Make the driver longer (raise `max` of the box region) or hotter if you want to force it, and watch `post front --cj` for a front speed near D_CJ.
+**Initiation.** A 20 mm, 90 atm driver is a small energy source for a gas with a 14 mm induction length; whether it starts a detonation or leaves a decaying shock-flame complex is open (direct initiation of methane-air needs far more energy than the hydrogen examples). Make the driver longer (raise `max` of the box region) or hotter to force it, and watch `post front --cj` for a front speed near D_CJ.
 `GRI30` is the built-in GRI-Mech 3.0 (53 species, 325 reactions, thermo valid to 5000-6000 K, see `docs/GRI30.md`); the `species` list picks a sub-mechanism, so there is no NOx chemistry and N2 is an inert diluent. CH2(S) is called `CH2S`.
 
 ## Tools: before and after the run

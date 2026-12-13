@@ -5,7 +5,7 @@ Generate the **OpenFOAM-8** input files of a reacting-flow case from **two simpl
 ```
 mycase/
   case.py     # one page of parameters
-  mesh.msh    # your Gmsh mesh (ASCII, MSH 2.2 or 4.1)
+  mesh.msh    # the Gmsh mesh of the case (ASCII, MSH 2.2 or 4.1)
 ```
 ```
 python3 bin/nativefoam mycase          # -> mycase/foam/  (standard OpenFOAM case)
@@ -37,7 +37,7 @@ The file is parsed, never executed (literals, arithmetic, `dict(...)`, `_private
 |---|---|
 | `mesh, pressure, temperature, end_time, write_every` | required |
 | `composition` (mole fractions) **or** `phi`+`fuel`+`oxidizer` | initial mixture (stoichiometry from the C/H/O content in the thermo file) |
-| `mechanism` | built-in `"NH3-33"` (33 species, 251 reactions, from the detonationFoam tutorial) or `"GRI30"` (GRI-Mech 3.0: 53 species, 325 reactions, methane / acetylene / ethylene / ethane / propane / syngas, see [`docs/GRI30.md`](docs/GRI30.md)), or `dict(species=, reactions=, thermo=)` paths to your own OpenFOAM-format files |
+| `mechanism` | built-in `"NH3-33"` (33 species, 251 reactions, from the detonationFoam tutorial) or `"GRI30"` (GRI-Mech 3.0: 53 species, 325 reactions, methane / acetylene / ethylene / ethane / propane / syngas, see [`docs/GRI30.md`](docs/GRI30.md)), or `dict(species=, reactions=, thermo=)` paths to OpenFOAM-format files of a custom mechanism |
 | `species` | keep only these species; reactions involving others are dropped, third-body lists shortened |
 | `inert` | inert species (default: the most abundant of AR, HE, N2 in the mixture) |
 | `solver_type` | `NS_Sutherland` (default) or `Euler` (`NS_mixtureAverage` needs extra transport files: not generated) |
@@ -72,7 +72,7 @@ nativefoam calc flammability mycase   # LEL / UEL of the case's mixture (Le Chat
 nativefoam calc nozzle mycase --pc 7e6 --eps 40 --p0 0 --At 0.01   # rocket nozzle: c*, CF, thrust, Isp (equilibrium / frozen / ideal), sizing, angle sweep
 nativefoam calc rocket --isp 300 --dv 3000 --m0 10000              # Tsiolkovsky; also: calc oxfuel C3H8 (stoichiometric O/F), calc pde mycase --diameter D --length L
 nativefoam post thrust mycase --patches head,convWall,bellWall --scale 2   # thrust, impulse and Isp of a pulse from the wall pressure
-nativefoam calc znd mycase       # reaction-zone length and 'cells per induction length' of YOUR mesh
+nativefoam calc znd mycase       # reaction-zone length and 'cells per induction length' of the case's mesh
 nativefoam post front mycase/foam --cj   # measured front speed / D_CJ   (also: info history probe profile integrals csv)
 nativefoam gif mycase/foam p -o p.gif    # animated GIF (1-D line plot, 2-D map, 3-D slice)
 ```
@@ -88,7 +88,7 @@ reference script), `ignition_tube1d` (autoignition in a closed box), `nh3_tube1d
 2-D blast), `step2d` (Mach 2 over a step: `inlet` and `pressureOutlet`), `tet_blast3d` (tetrahedral mesh), `h2_argon1d`
 (argon-diluted detonation tube), `riemann2d` (four-quadrant Riemann problem), `flatplate2d` (viscous boundary layer on a graded mesh),
 `shock_block2d` (triangle mesh -> prisms), `mixed_blast3d` (hexahedra + pyramids), `jet2d` (helium jet with its own inlet gas) and
-`onestep_mechanism1d` (your own mechanism files), `reflected_shock1d` (reflected-shock ignition), `shock_bubble2d` (shock on a helium bubble),
+`onestep_mechanism1d` (custom mechanism files), `reflected_shock1d` (reflected-shock ignition), `shock_bubble2d` (shock on a helium bubble),
 `viscous_shocktube2d` (shock-induced boundary layer), `ramp2d` (oblique shock, sheared mesh), `wedge_shock2d` (shock reflection on a ramp),
 `tadmor_sod1d` (the `Tadmor` flux), `standard_chem_tube1d` (`chemistry = "standard"`), `msh41_tube1d` (Gmsh MSH 4.1 mesh),
 `nh3_air_phi1d` (NH3/H2 blend in air by `phi`), `baffles2d` (channel with baffles), `cube_shock3d` (shock on a cube, 3-D),
@@ -98,12 +98,13 @@ methane-oxygen-argon (`ch4_o2_ar_tube1d`), propane (`c3h8_air_tube1d`), ethane (
 (`h2_ch4_air_tube1d`) and methane autoignition (`ch4_ignition_tube1d`). Six **pulsed detonation engine** examples (`pde_h2_air`, `pde_ch4_air`, `pde_c2h4_air`,
 `pde_c2h2_air`, `pde_c3h8_air`, `pde_c2h4_air_partial_fill`: chamber, converging nozzle, exhaust duct and bell) are described in [`docs/PDE.md`](docs/PDE.md).
 
-## Run with the ghcr.io image
+## Run with a container image
+Any image that provides OpenFOAM-8 and `detonationFoam_V2.0` works; the CI workflow pulls `ghcr.io/<owner>/detonationfoam:latest`, where `<owner>` is the
+owner of the repository.
 ```
-docker run -it --rm -v $PWD:/work ghcr.io/rezamarzban/detonationfoam:latest
+docker run -it --rm -v $PWD:/work ghcr.io/<owner>/detonationfoam:latest
 cd /work/examples/tube1d/foam && detonationFoam_V2.0 | tee log.solver
 ```
-(build of the image: [rezamarzban/detonationFoam-arm64](https://github.com/rezamarzban/detonationFoam-arm64))
 
 ## Tests
 `python3 -m unittest discover -s tests`. The workflow `.github/workflows/tests.yml` also generates the examples and

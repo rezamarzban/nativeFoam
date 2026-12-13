@@ -21,7 +21,7 @@ The axis of the cylinder (z from -1 m to +1 m) only has to be longer than the ex
 is why a `cylinder` is used instead of a `sphere` (a sphere around the origin would also work, but its radius would then
 have to be compared with the thickness). The stopping rule `shock_stop_x` is not used: it tracks x only, which is
 meaningless for a radial wave. `end_time` was chosen so that the front, at roughly 2 km/s, is near the open sides at
-the end (about 25 us to cross 50 mm); lengthen it if you want to see the outflow.
+the end (about 25 us to cross 50 mm); lengthen it to see the outflow.
 
 ## Tools: before and after the run
 Mixture numbers as in `blast3d` (D_CJ = 1977.6 m/s, p_CJ = 1.58 MPa, induction length 0.208 mm). The disc state

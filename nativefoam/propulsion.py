@@ -1,7 +1,7 @@
 """Rocket / pulse-detonation propulsion estimates for `nativefoam calc nozzle | rocket | oxfuel | pde` and `post thrust`.
 
-* Ideal nozzle (constant gamma and R): the isentropic relations of the NASA "rocket thrust summary" used by the `thrust`
-  scripts: choked mass flow, exit Mach from the area ratio, F = mdot V_e + (p_e - p_0) A_e.
+* Ideal nozzle (constant gamma and R): the isentropic relations of the NASA "rocket thrust summary":
+  choked mass flow, exit Mach from the area ratio, F = mdot V_e + (p_e - p_0) A_e.
 * Real-gas nozzle: the expansion is done at constant entropy with the thermodynamic data of the mechanism, either with the
   composition **frozen** at the chamber state or in **shifting equilibrium** (Equilibrium.tp at every step).  The throat is
   the point of maximum mass flux, V = sqrt(2 (h_c - h)).
@@ -16,7 +16,7 @@ from . import NativeFoamError
 from .linalg import brent
 from .thermo import RU, PSTD
 
-G0 = 9.80665                       # m/s2 (the thrust scripts use 9.81: a 0.03 % difference in Isp)
+G0 = 9.80665                       # m/s2 (9.81 is also common: a 0.03 % difference in Isp)
 
 
 # ------------------------------------------------------------------ ideal (constant gamma) nozzle

@@ -8,17 +8,17 @@
    Whether detonationFoam's density-based fluxes behave well with `inlet`/`pressureOutlet` on every case is the
    user's call; cyclic patches are not generated.
 3. **`chemistry = "standard"`** (no load balancing) writes `chemistryType { solver ode; }` from memory of OpenFOAM-8;
-   the DLB variant is copied from the tutorial. Use `DLB` unless you have checked `standard`.
+   the DLB variant is copied from the tutorial. Use `DLB` unless `standard` has been checked.
 4. **Sub-mechanisms.** `species=[...]` only filters the shipped reactions. A 9-species H2/O2/N2 subset of the
-   NH3 mechanism is a sub-mechanism, not a validated H2 mechanism; check ignition delay / flame speed for your use.
-   Give your own `reactions/thermo/species` files for a different mechanism. `tools/cantera_to_foam.py` converts a Cantera YAML mechanism (that is how
+   NH3 mechanism is a sub-mechanism, not a validated H2 mechanism; check ignition delay / flame speed for the intended use.
+   Custom `reactions/thermo/species` files can be given for a different mechanism. `tools/cantera_to_foam.py` converts a Cantera YAML mechanism (that is how
    `GRI30` was made); a CHEMKIN converter does not exist.
 5. **Only the built-in `NH3-33` and `GRI30` mechanisms are shipped**, and `NS_mixtureAverage` (needs `binaryDiff`, species mu/lambda
    files) is not generated. `momentumTransport` is always `laminar`; no dynamic mesh, no ROUNDSchemes options.
 6. `SW_position_limit` / "Leading shock location": detonationFoam stops when cells with `p > 101425 Pa` (fixed
    threshold) reach this x; its own default is 1.0 m. nativeFoam writes 1e30 unless `shock_stop_x` is given, and
    refuses `shock_stop_x` when the ambient pressure is above 101425 Pa (the solver would stop at step 1). If the
-   pressures in your case never exceed 101425 Pa the logged "Leading shock location" stays 0 (as in `shocktube_air`);
+   pressures in the case never exceed 101425 Pa the logged "Leading shock location" stays 0 (as in `shocktube_air`);
    measure shock positions from the field files instead.
 7. `initialChemicalTimeStep 1`, ODE tolerances, `Prt/Sct` are copied from the tutorial and not exposed.
 8. Mesh: ASCII Gmsh only; no Fluent/other formats; hex/tet/prism/pyramid cells.
@@ -76,7 +76,7 @@
     OpenFOAM-8 accepts the written `chemistryType { solver ode; }`; `DLB` stays the tested choice until then.
 21. **MSH 4.1 is verified for the single-entity layout only.** `examples/msh41_tube1d` and the unit test use the 4.1 files written by `tests/meshgen.py`
     (one entity per physical group); they convert to exactly the same polyMesh as the 2.2 files. A file written by Gmsh itself (one entity per
-    curve / surface / volume of your geometry) is handled by the same reader but is not among the checked files.
+    curve / surface / volume of the geometry) is handled by the same reader but is not among the checked files.
 22. **`nh3_air_phi1d` uses a hand-picked 17-species / 95-reaction subset** of the ammonia chemistry (item 4): it is a sub-mechanism, not a validated
     ammonia mechanism. `calc equilibrium` and `calc cj` converge for it (item 15 is not triggered because radicals are in the list). NH3-air at
     1 atm and 300 K is hard to detonate in practice, so the CJ/ZND numbers in its README are idealised values.
@@ -102,6 +102,6 @@
     divergence beyond lambda = (1 + cos a)/2, no two-phase flow); the equilibrium mode re-solves the composition at every step but not the kinetics of recombination, so reality lies between
     `--expansion frozen` and `equilibrium`. Below 400 K the equilibrium solver is not used (composition frozen from the 400 K state), and the thermodynamic data end at 200 K, which limits very large area ratios in vacuum.
     The chamber is adiabatic equilibrium at the given pressure: injector, combustion efficiency and heat loss are not modelled. `--optimum` and the angle table do not know the mass of the nozzle: the "optimum" angle
-    needs a length or efficiency limit from you. None of this has been compared with an engine test or with NASA CEA beyond the order of magnitude (H2/O2: c* 2363 m/s, Isp vacuum 466 s at A_e/A* = 40).
+    needs a length or efficiency limit as input. None of this has been compared with an engine test or with NASA CEA beyond the order of magnitude (H2/O2: c* 2363 m/s, Isp vacuum 466 s at A_e/A* = 40).
 32. **`post thrust` uses the pressure of the cell next to each wall face** (first order) and only the listed wall patches, so it sees the pressure force of a closed pulse but not the momentum
-    of a steady jet leaving through an open plane; planar half-section meshes need `--scale`. The `thrust` repository's O/F table "with LOX" mixes stoichiometric values with air/fuel ratios (`docs/TOOLS.md`).
+    of a steady jet leaving through an open plane; planar half-section meshes need `--scale`.

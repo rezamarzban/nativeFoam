@@ -1,6 +1,6 @@
-# onestep_mechanism1d: your own mechanism files
+# onestep_mechanism1d: custom mechanism files
 
-How to feed nativeFoam a **mechanism of your own**: `mechanism = dict(species=..., reactions=..., thermo=...)` points at three
+How to feed nativeFoam a **custom mechanism**: `mechanism = dict(species=..., reactions=..., thermo=...)` points at three
 OpenFOAM-format files (here in `mech/`), instead of the built-in `NH3-33`. The mechanism is a **one-step global reaction**
 `2 H2 + O2 = 2 H2O`; the case is the `tube1d` set-up (stoichiometric H2-air, hot driver) so the two can be compared.
 
@@ -35,7 +35,7 @@ full mechanism (`tube1d`); not the 1-atm ignition delay:
 
 The one-step rule reproduces the induction zone behind the shock but is **50 to 60 times too slow at 1 atm**, and its heat release is spread over
 a zone about 4 times longer. Chain-branching chemistry cannot be mimicked by one Arrhenius step over a wide pressure range; the table is
-the reason to calibrate a global step to the condition you simulate.
+the reason to calibrate a global step to the condition being simulated.
 
 **What to expect, and what not.** The reaction converts everything to H2O with no dissociation: `calc ignition` ends at 2985 to 3458 K,
 far above the equilibrium flame temperature (2389 K, `calc equilibrium`). Temperatures behind a detonation front in the solver will therefore be too high

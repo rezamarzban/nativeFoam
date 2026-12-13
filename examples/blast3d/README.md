@@ -15,7 +15,7 @@ Shows a **3-D hex mesh**, a **sphere region** and **symmetry** boundaries.
 python3 bin/nativefoam examples/blast3d
 ```
 Results are for one eighth of the domain; mirror in ParaView (*Reflect* filter) to see the full sphere. The kernel
-is only about 5 cells in radius, so treat this as a template: refine the mesh (`n` in `tools/make_example_mesh.py` or your own
+is only about 5 cells in radius, so treat this as a template: refine the mesh (`n` in `tools/make_example_mesh.py` or a separately made
 Gmsh mesh) before drawing conclusions. The stopping rule `shock_stop_x` is not used: it tracks the x position only,
 which is meaningless for a radially expanding wave. Output files: [../tube1d/OUTPUT.md](../tube1d/OUTPUT.md).
 

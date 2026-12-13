@@ -5,7 +5,7 @@ All three are subcommands of `nativefoam` (Python 3, standard library only):
 `CASE` is a case directory with `case.py` (calc) or a generated/run case directory (post, gif; the directory
 that contains `foam/` also works). Parallel runs must be reconstructed first (`reconstructPar`).
 
-## calc: numbers you need before running
+## calc: numbers needed before running
 They use the data of the case's own mechanism (`case.py`: `mechanism`, `species`): NASA-7 polynomials of
 `thermo.foam`, OpenFOAM reaction rates of `reactions.foam` (Arrhenius, third-body, Lindemann/Troe fall-off, reversible
 reactions through the equilibrium constant), so they are consistent with the simulation's chemistry.
@@ -17,15 +17,15 @@ Overrides for any case: `--T`, `--p`, `--composition H2:2,O2:1,N2:3.76`, `--spec
 | `mixture` | molar mass, density, cp, cv, gamma, sound speed, enthalpy of the initial state and of every region |
 | `equilibrium [--mode hp\|tp]` | adiabatic flame temperature (HP, default) or composition at given T, p (TP, T >= 400 K) |
 | `cj` | Chapman-Jouguet speed, pressure, temperature, density, products; von Neumann (frozen-shock) state |
-| `znd [--overdrive f] [--csv file]` | induction length (max d xi/dx), xi = 0.1/0.5/0.9 lengths and times; **cells per induction length of your mesh with a verdict**, and the h needed for 20 cells |
+| `znd [--overdrive f] [--csv file]` | induction length (max d xi/dx), xi = 0.1/0.5/0.9 lengths and times; **cells per induction length of the case's mesh with a verdict**, and the h needed for 20 cells |
 | `ignition --T 900,1000,1200` | constant-pressure autoignition delay (time of max dT/dt) |
 | `budget` | estimated dt (Courant limit with the fastest signal speed), number of steps, cell-updates, outputs |
 | `cellsize [--factor A] [--use factor\|gavrikov] [--no-gavrikov] [--diameter D --length L]` | **detonation cell size**: lambda = A x induction length (default A = 29, with A = 10 and 50 for the spread) **and the kinetic correlation of Gavrikov et al. (2000)** (reaction length at Mach 0.75, effective activation energy from an overdriven ZND wave; about +30-100 % run time, `--no-gavrikov` skips it); tube criteria d_c ~ 13 lambda, single-head spin d ~ lambda/pi, DDT size L >= 7 lambda, rectangular-channel width 3-6 lambda, **direct-initiation energy** E_c ~ 200 rho0 D_CJ^2 lambda^3 (also as kg TNT); mesh h for `--cells-per-induction` (default 20), cells per lambda, and the **cell count** of a channel/tube of the given size. `--use gavrikov` makes the criteria and counts use the correlation |
 | `blast` | TNT equivalent of `--energy`, `--tnt-mass` or a burst vessel (`--vessel-p`, `--vessel-v`, Brode energy); distances for given overpressures (`--overpressure 5,10,..` kPa) or overpressure at `--distance`; with `--radius` (or a vessel) the **hot-sphere initial state** for a `blast3d`-style case (`--symmetry 8` for an octant) |
-| `bleve` | superheat limit (0.895 Tc), flash fraction, superheat and blast energy, fireball size and duration, rupture temperature (Antoine), hydraulic pressure rise; `--fluid propane\|gasoline` or your own `--mass --Tb --Tc --cp --hfg --Trupt` |
+| `bleve` | superheat limit (0.895 Tc), flash fraction, superheat and blast energy, fireball size and duration, rupture temperature (Antoine), hydraulic pressure rise; `--fluid propane\|gasoline` or custom `--mass --Tb --Tc --cp --hfg --Trupt` |
 | `mixing --length L [--x0 f]` | Gr, Sc, Sh, diffusion and convective mixing times of a gas release in a column; with `--x0` the diffusion profile at `--times`, the flammable span between `--lel` and `--uel` (or, with `--gas NAME`, the handbook limits of that gas), and `--emit-regions T` prints layered `regions` (composition per box) for a stratified `case.py` |
 | `flammability [CASE]` | **LEL / UEL** (vol % fuel in air) of the mixture of the case or of `--composition`: handbook limits of H2, CH4, C2H6, C3H8, C2H4, C2H2, CO, NH3, CH3OH, **Le Chatelier's rule** for fuel mixtures, Jones's rule of thumb (0.55 and 3.5 C_st), the Zabetakis / Burgess-Wheeler **temperature correction** (`--T`, with the net heat of combustion taken from the thermo data) and the hydrocarbon **pressure rule** for the UEL (`--p` > 1 atm); says whether the mixture is inside the range, below the LEL or above the UEL, and warns when the oxidiser is not air |
-| `vce` | vapour-cloud burn-up of the `massTransfer` gasoline script: discrete **explosion-feedback** model (`--M-total`, `--M0`, `--growth-factor`), continuous model with fuel limitation, and the buoyant plume (`--B0`, `--alpha-plume`, `--z`) |
+| `vce` | vapour-cloud burn-up of a gasoline cloud: discrete **explosion-feedback** model (`--M-total`, `--M0`, `--growth-factor`), continuous model with fuel limitation, and the buoyant plume (`--B0`, `--alpha-plume`, `--z`) |
 | `nozzle [CASE] --pc P (--eps E \| --pe P \| --optimum)` | **rocket nozzle performance**: mass flow, Mach, exit state, c*, CF, **thrust**, **Isp** (ambient and vacuum), over/under-expansion and a separation warning. `--expansion equilibrium` (default, shifting equilibrium: composition re-solved with `Equilibrium.tp` along the isentrope), `frozen` (composition of the chamber) or `ideal` (constant gamma and R of the closed-form NASA relations; without a CASE: `--Tt --gamma --R`). The chamber is the adiabatic equilibrium state of the reactants of the case at `--pc`. `--ambient 101325,20000` lists the **optimum area ratio** for those pressures. With `--At`, `--thrust` or `--mdot` it also **sizes** the engine: throat, exit and chamber diameters (`--contraction`, `--lstar`, `--converge-angle`), divergent length of a cone (`--half-angle`) and of an 80 % bell, and a **half-angle sweep** (`--angles`) of the divergence efficiency lambda = (1 + cos a)/2, length, thrust and Isp; `--max-length` / `--lambda-min` give the angle that meets a length or efficiency limit |
 | `rocket --isp S` | Tsiolkovsky equation: mass ratio, propellant fraction and initial/final mass for `--dv` (with `--m0` or `--mf`), or `--dv` from `--m0` and `--mf`; payload fraction for a stage with `--structure-fraction`; burn time and thrust-to-weight with `--thrust` |
 | `oxfuel [FORMULAS]` | stoichiometric **oxidiser/fuel mass ratio** with liquid oxygen and with air for fuel formulas (`C3H8,CH3OH`; a table of common fuels without arguments), at equivalence ratio `--phi`, oxidiser `--oxidizer O2\|air` |
@@ -43,12 +43,11 @@ the unit tests check these ranges and the internal consistency (detailed balance
 Rankine-Hugoniot relations). They were not compared with CEA; for `GRI30` equilibrium temperatures and ignition delays were compared with Cantera (agreement within 2 K in equilibrium temperature and 1.2 % in ignition delay, `docs/GRI30.md`).
 
 ### Notes on cellsize, blast, bleve, mixing
-These are closed-form engineering estimates (`nativefoam/hazard.py`), taken from the `massTransfer` and `RedFluid` notes
-and from the open literature, **for planning a simulation, not for safety design**.
+These are closed-form engineering estimates (`nativefoam/hazard.py`), taken from the open literature, **for planning a simulation, not for safety design**.
 * **Cell size.** lambda = A Delta_i with the ZND induction length of `znd`; A is empirical and differs between mixtures
-  (the output shows A = 10, your value, and 50). For stoichiometric H2-air at 1 atm the default gives about 6 mm, while measured
-  cells are of the order of 10 mm: the estimate is good to a factor of two at best, so prefer a measured value when you have one.
-  d_c ~ 13 lambda (Mitrofanov and Soloukhin; Lee) and L >= 7 lambda (the Dorofeev-type DDT criterion quoted in the RedFluid notes) are rules of thumb.
+  (the output shows A = 10, the chosen value, and 50). For stoichiometric H2-air at 1 atm the default gives about 6 mm, while measured
+  cells are of the order of 10 mm: the estimate is good to a factor of two at best, so a measured value is preferable when available.
+  d_c ~ 13 lambda (Mitrofanov and Soloukhin; Lee) and L >= 7 lambda (a Dorofeev-type DDT criterion) are rules of thumb.
 * **Gavrikov correlation (`cellsize`).** ln(lambda/delta) = f(Ea/(R T_ps), T_vN/T_0) with the constants of Gavrikov, Efimenko and Dorofeev (Combustion and Flame
   120, 2000, 19-33). delta is the ZND length to the point where the flow Mach number relative to the wave is 0.75, Ea/R comes from the ZND induction times behind
   shocks of D_CJ and 1.6 D_CJ (nativeFoam takes them from the ZND structure, not from a constant-volume explosion), T_ps is the temperature behind a 1.3 D_CJ shock.
@@ -67,32 +66,29 @@ and from the open literature, **for planning a simulation, not for safety design
 
   It follows the measured cell size of H2-, CH4- and C3H8-air within the scatter of such data, and is off by a factor 2-5 for the acetylene and ethylene mixtures:
   those are outside the range GRI-Mech 3.0 was built for, and the cell size follows the mechanism. The measured values are quoted from memory of the literature
-  (e.g. the Caltech detonation database): check them for your own mixture. A run takes about 4 s with 9 species and 2-3 minutes with 32.
+  (e.g. the Caltech detonation database): they must be checked for the mixture at hand. A run takes about 4 s with 9 species and 2-3 minutes with 32.
   The `E_c = B rho0 D_CJ^2 lambda^3` initiation energy (B ~ 200, Benedick et al. 1986 as quoted by Shepherd) and the 3-6 lambda critical channel width are orders of magnitude.
 * **Flammability limits.** The handbook limits (NFPA 325 / Zabetakis 1965 values at 25 C, 1 atm) are for upward propagation in a standard tube; Le Chatelier's rule is exact
   only for fuels of similar behaviour. The temperature rule LEL_T = LEL - 0.75 (T - 25) / dHc (UEL with a plus sign; dHc in kcal/mol, T in C, limits in vol %) is the
   constant-mixture-heat-release rule of Zabetakis (it gives about -7.2e-4 to -7.8e-4 per K of the LEL for hydrocarbons) and is a linear approximation for moderate
   changes; the UEL pressure rule UEL + 20.6 (log10 p[MPa] + 1) is a hydrocarbon correlation. The net heats of combustion computed from the thermo data of the built-in mechanisms
   agree with handbook values within 0.2 % (unit test). A mixture with an oxidiser other than air is flagged: its limits are not those of the table.
-* **Vapour-cloud model (`vce`).** The constants are those of `gasoline_cylinder_VCE.py` (burn time 0.9 M^0.25 s, growth 1.822 m^0.75); the output of the defaults is the script's
-  (12 feedback steps ending at 8.57 s, continuous model 3.5 s). They are illustrative screening formulas, not a validated consequence model.
+* **Vapour-cloud model (`vce`).** The constants are fixed (burn time 0.9 M^0.25 s, growth 1.822 m^0.75); the defaults give 12 feedback steps ending at 8.57 s and a continuous model of 3.5 s. They are illustrative screening formulas, not a validated consequence model.
 * **Blast.** Overpressure vs scaled distance Z = R / W^(1/3) is the Kinney-Graham fit for a TNT free-air burst
-  (`--surface` multiplies W by 1.8); E_TNT defaults to 4.6 MJ/kg as in the `massTransfer` scripts (`--tnt-energy 4.184e6` for the other common value).
-  The vessel burst energy is Brode's (p1 - p0) V / (gamma - 1). The scaled distances of the scripts (glass 14.5, eardrum 3.7, lung 2.8)
+  (`--surface` multiplies W by 1.8); E_TNT defaults to 4.6 MJ/kg (`--tnt-energy 4.184e6` for the other common value).
+  The vessel burst energy is Brode's (p1 - p0) V / (gamma - 1). The scaled distances of common damage thresholds (glass 14.5, eardrum 3.7, lung 2.8)
   give 6.3, 52.6 and 96 kPa with this fit. The hot sphere is a uniform-pressure kernel: it does not reproduce the near field of a real
   vessel burst, and a kernel above 6000 K is flagged because the thermodynamic data end there.
-* **BLEVE.** Flash fraction cp dT / h_fg, fireball D = 5.8 m^(1/3) and the two published durations (Roberts 0.45 m^(1/3), and the script's 0.9 m^(1/4)) are shown side by side because they differ by up to a factor 2.
-  The property values of `--fluid propane|gasoline` are the illustrative ones of the script.
+* **BLEVE.** Flash fraction cp dT / h_fg, fireball D = 5.8 m^(1/3) and the two published durations (Roberts 0.45 m^(1/3), and a 0.9 m^(1/4) power law) are shown side by side because they differ by up to a factor 2.
+  The property values of `--fluid propane|gasoline` are illustrative values to be replaced by data of the fluid considered.
 * **Mixing.** The exact series solution of diffusion in a column with a closed bottom and an open top (it reproduces the finite-difference
-  solution of the acetylene script to 3 digits, unit test `test_diffusion_series_matches_finite_differences`); Sh = 0.59 (Gr Sc)^(1/4) for a buoyant gas, Sh = 1 otherwise.
+  explicit finite-difference solution to 3 digits, unit test `test_diffusion_series_matches_finite_differences`); Sh = 0.59 (Gr Sc)^(1/4) for a buoyant gas, Sh = 1 otherwise.
   Natural-convection correlations are order-of-magnitude.
-* **Not used from RedFluid:** the README's critical expansion ratio sigma* = e^x with x ~ 25 giving 3.7 is inconsistent (e^25 is about 7e10),
-  and the table of 49 stoichiometric fuel-air constants lists a lower heat release for propane than for methane; neither was turned into a tool.
 
 ### Notes on nozzle, rocket, oxfuel, pde and post thrust
-Equations of the NASA rocket-thrust summary used by the `thrust` scripts (choked mass flow, area-Mach relation, exit state, F = mdot V_e + (p_e - p_0) A_e) are
-implemented in `nativefoam/propulsion.py` and reproduce the script numbers (7 MPa, 3300 K, gamma 1.3, R 375, A_e/A* = 2: 209.94 kg/s per 0.05 m2 of throat, 501 198 N;
-unit test `test_ideal_nozzle_reproduces_the_thrust_script`). Beyond them:
+Equations of the NASA rocket-thrust summary (choked mass flow, area-Mach relation, exit state, F = mdot V_e + (p_e - p_0) A_e) are
+implemented in `nativefoam/propulsion.py` and reproduce its reference numbers (7 MPa, 3300 K, gamma 1.3, R 375, A_e/A* = 2: 209.94 kg/s per 0.05 m2 of throat, 501 198 N;
+unit test `test_ideal_nozzle_reproduces_the_reference_case`). Beyond them:
 * **Real-gas expansion.** The expansion is isentropic with the NASA-7 entropy of the mechanism; the exit state is found by Brent iteration on T, with `Equilibrium.tp` at every
   step in the equilibrium mode. The throat is the point of maximum rho V. For H2/O2 at O/F = 6, 70 bar, reactants at 300 K, this gives T_c = 3598 K, c* = 2363 m/s and, at
   A_e/A* = 10, Isp = 393 s (ambient) / 428 s (vacuum) in equilibrium against 375 s / 409 s frozen; the usual propellant tables use cryogenic reactants, so use `--T` for the feed temperature.
@@ -100,13 +96,11 @@ unit test `test_ideal_nozzle_reproduces_the_thrust_script`). Beyond them:
 * **Nozzle geometry.** lambda = (1 + cos a) / 2 is the divergence efficiency of a conical nozzle (a = 15 deg: 0.983); the 80 % bell is 0.8 of the length of the 15-degree cone
   (Rao's rule); L* = chamber volume / throat area sets the cylindrical chamber length after subtracting the convergent cone. A genuine optimum angle needs a mass or length budget,
   which is why `--max-length` and `--lambda-min` give the angle that *meets* a limit; a contour designed by the method of characteristics is outside these tools.
-* **What the `thrust` README says that does not hold.** Its table of O/F "with LOX" is not stoichiometric: `calc oxfuel` gives methane 3.99 (table 3.5), methanol 1.50 (4.3),
-  ethanol 2.08 (3.67), octane 3.50 (15.7), diesel 3.48 (14.6); 15.7 and 14.6 are air/fuel ratios (`oxfuel --oxidizer air`: 15.0 and 14.9 for octane and dodecane); propane (3.64 there, 3.628 here) agrees.
-  The scripts use g0 = 9.81 m/s2; the tools use 9.80665 (0.03 % in Isp).
+* **Oxidiser/fuel ratios.** `calc oxfuel` gives stoichiometric values with liquid oxygen (methane 3.99, methanol 1.50, ethanol 2.08, propane 3.63, octane 3.50, dodecane 3.48) and with air (15.0 and 14.9 for octane and dodecane); ratios of about 15 quoted for gasoline and diesel are air/fuel ratios, not O/F with LOX. g0 = 9.80665 m/s2 is used (9.81 is also common: 0.03 % in Isp).
 * **Thrust of a pulse.** `post thrust` integrates the pressure force on the wall patches only (no outlet momentum flux: the gas leaving the open end is accounted for by the
   pressure on the converging and flared walls and on the head, as in the internal-thrust balance of an engine whose external surfaces see p_0). It uses the cell pressure next to a
   face, so it is first order; the time resolution of the output limits the impulse integral (`write_every`). An impulse of an unfinished pulse is a lower bound (the command says so).
-  The PDE examples are planar half sections: `--scale 2` doubles the forces for the symmetric engine, and the depth factor of a 2-D mesh (H / thickness) must be applied by you.
+  The PDE examples are planar half sections: `--scale 2` doubles the forces for the symmetric engine, and the depth factor of a 2-D mesh (H / thickness) must be applied separately.
 
 ## post: reading results
 | command | result |

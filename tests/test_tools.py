@@ -224,7 +224,7 @@ class HazardFormulas(unittest.TestCase):
         zs = [0.1, 0.5, 1, 2, 3.7, 10, 14.5, 30]
         ps = [H.kinney_graham(z) for z in zs]
         self.assertTrue(all(a > b for a, b in zip(ps, ps[1:])))
-        # massTransfer's scaled distances: glass breakage ~ 6 kPa, eardrum ~ 50 kPa, lung ~ 100 kPa
+        # typical scaled distances: glass breakage ~ 6 kPa, eardrum ~ 50 kPa, lung ~ 100 kPa
         self.assertAlmostEqual(H.kinney_graham(14.5) * H.P_ATM / 1e3, 6.3, delta=0.3)
         self.assertAlmostEqual(H.kinney_graham(3.7) * H.P_ATM / 1e3, 52.6, delta=1.0)
         self.assertAlmostEqual(H.kinney_graham(2.8) * H.P_ATM / 1e3, 96.0, delta=2.0)
@@ -651,9 +651,9 @@ class CiPostprocess(unittest.TestCase):
 
 
 class PropulsionFormulas(unittest.TestCase):
-    """nativefoam.propulsion: ideal nozzle (the numbers of the `thrust` scripts), real-gas expansion, geometry, rocket equation, O/F."""
+    """nativefoam.propulsion: ideal nozzle (reference numbers of the NASA rocket-thrust summary), real-gas expansion, geometry, rocket equation, O/F."""
 
-    def test_ideal_nozzle_reproduces_the_thrust_script(self):
+    def test_ideal_nozzle_reproduces_the_reference_case(self):
         # rocket_numerical.py: pt 7 MPa, Tt 3300 K, p0 101325 Pa, A* 0.05 m2, Ae 0.1 m2, gamma 1.3, R 375
         r = PR.ideal_nozzle(7e6, 3300.0, 101325.0, 1.3, 375.0, eps=2.0)
         self.assertAlmostEqual(r["mdot"] * 0.05, 209.94, places=2)
@@ -763,7 +763,7 @@ class PropulsionFormulas(unittest.TestCase):
         mr = PR.mass_ratio(9500.0, 300.0)
         self.assertAlmostEqual(PR.delta_v(300.0, 1000.0 * mr, 1000.0), 9500.0, places=6)
         self.assertAlmostEqual(PR.final_mass(1000.0 * mr, 9500.0, 300.0), 1000.0, places=9)
-        # the thrust scripts take g0 = 9.81
+        # g0 = 9.81 is also common
         self.assertAlmostEqual(1000.0 * PR.mass_ratio(9500.0, 300.0, g0=9.81), 1000.0 * math.exp(9500.0 / 2943.0), places=6)
         self.assertLess(PR.payload_fraction(9500.0, 300.0, 0.1), 0.0)               # single stage cannot reach LEO with 10 % structure
         self.assertAlmostEqual(PR.payload_fraction(3000.0, 300.0, 0.1), math.exp(-3000.0 / (300.0 * PR.G0)) * 1.1 - 0.1, places=12)
@@ -771,7 +771,7 @@ class PropulsionFormulas(unittest.TestCase):
     def test_stoichiometric_oxidiser_fuel_ratio(self):
         r = PR.stoichiometric_of("C3H8")
         self.assertAlmostEqual(r["a"], 5.0)
-        self.assertAlmostEqual(r["OF_O2"], 3.628, delta=0.005)                       # the README of `thrust` quotes 3.64 (rounded masses)
+        self.assertAlmostEqual(r["OF_O2"], 3.628, delta=0.005)                       # 3.64 with rounded atomic masses
         self.assertAlmostEqual(PR.stoichiometric_of("H2")["OF_O2"], 7.937, delta=0.002)
         self.assertAlmostEqual(PR.stoichiometric_of("CH4")["OF_O2"], 3.989, delta=0.005)
         self.assertAlmostEqual(PR.stoichiometric_of("CH3OH")["OF_O2"], 1.498, delta=0.003)
@@ -799,7 +799,7 @@ class PropulsionFormulas(unittest.TestCase):
 
 
 class PropulsionCli(unittest.TestCase):
-    def test_nozzle_ideal_gas_of_the_thrust_script(self):
+    def test_nozzle_ideal_gas_reference_case(self):
         rc, out = quiet(calc.main, ["nozzle", "--pc", "7e6", "--Tt", "3300", "--gamma", "1.3", "--R", "375", "--eps", "2",
                                     "--At", "0.05"])
         self.assertEqual(rc, 0)

@@ -50,7 +50,7 @@ So the 50 mm engine of these examples can support a detonation of hydrogen-air, 
 (`KNOWN_ISSUES.md`), and are larger than usually measured. The examples are templates whose point is the setup and the comparison.
 
 ## Thrust per pulse and specific impulse
-The wall patches are separate so that every segment's force can be taken: **`post thrust`** integrates the pressure force on the patches you name,
+The wall patches are separate so that every segment's force can be taken: **`post thrust`** integrates the pressure force on the named patches,
 per patch and in total, over the output times:
 
     python3 bin/nativefoam post thrust examples/pde_h2_air/foam --patches head,convWall,bellWall --scale 2 --fuel H2 --csv thrust.csv
@@ -66,5 +66,5 @@ per patch and in total, over the output times:
 Isp and the average thrust. **`calc nozzle`** gives the steady-flow counterpart for a rocket-type nozzle on the exhaust (c*, CF, Isp, optimum area ratio, throat and exit diameters, divergent length and half-angle trade-off).
 
 ## What is not done yet
-The optimisation itself is left to you: run the family of cases (chamber length and diameter, converging angle, bell length: `pde2d` parameters) and compare the `post thrust` impulses and Isp; the calculators
+The optimisation itself is left to the user: run the family of cases (chamber length and diameter, converging angle, bell length: `pde2d` parameters) and compare the `post thrust` impulses and Isp; the calculators
 only bound the search space (cell size, 13 lambda, 7 lambda, divergence efficiency). An axisymmetric model, a refill/purge cycle and an ambient plume outside the exit plane are still future work.

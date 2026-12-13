@@ -11,7 +11,7 @@ import math
 from . import NativeFoamError
 
 P_ATM = 101325.0
-E_TNT = 4.6e6                      # J/kg, the value used by the `massTransfer` scripts (4.184e6 is the other common choice)
+E_TNT = 4.6e6                      # J/kg (4.184e6 is the other common choice)
 
 
 # ----------------------------------------------------------------- detonation cell size, DDT criteria
@@ -31,7 +31,7 @@ def single_head_spin_diameter(cell):
 
 
 def ddt_size_limit(cell):
-    """Dorofeev-type criterion: DDT needs a characteristic size L >= 7 lambda (quoted in the RedFluid notes)."""
+    """Dorofeev-type criterion: DDT needs a characteristic size L >= 7 lambda (a screening criterion for deflagration-to-detonation transition)."""
     return 7.0 * cell
 
 
@@ -108,8 +108,8 @@ def fireball_duration_roberts(mass):
     return 0.45 * mass ** (1.0 / 3.0)
 
 
-def fireball_duration_massTransfer(mass):
-    """t = 0.9 m^(1/4) s, the correlation used by the `massTransfer` BLEVE script."""
+def fireball_duration_power_law(mass):
+    """t = 0.9 m^(1/4) s, a power-law fit of fireball duration (it exceeds Roberts' correlation below about 4000 kg)."""
     return 0.9 * mass ** 0.25
 
 
@@ -126,7 +126,7 @@ def antoine_temperature(P_bar, A, B, C):
     return B / (A - math.log10(P_bar)) - C
 
 
-# a few liquids with the property values of the `massTransfer` BLEVE script (illustrative, check your own data)
+# a few liquids with illustrative property values (to be replaced by data of the fluid actually considered)
 BLEVE_FLUIDS = {
     "propane": dict(Tb_C=-42.0, Tc_C=96.7, cp=2.5, h_fg=375.0, T_rupt_C=80.0, eta=0.25,
                     antoine=(4.53678, 1149.36, 24.906)),
@@ -141,7 +141,7 @@ def grashof(g, d_rho, L, rho, nu):
 
 
 def sherwood_buoyant_plume(gr_sc):
-    """Sh = 0.59 (Gr Sc)^(1/4): natural-convection correlation used in the `massTransfer` VCE script."""
+    """Sh = 0.59 (Gr Sc)^(1/4): natural-convection correlation for a buoyant plume."""
     return 0.59 * gr_sc ** 0.25
 
 
@@ -154,7 +154,7 @@ def diffusion_profile(z, t, L, D, c0, terms=400):
     """Concentration in a column 0 <= z <= L with a closed bottom (z = 0, no flux), an open top (z = L, c = 0) and a
     uniform initial concentration c0:
         c = (4 c0 / pi) sum_n (-1)^n / (2n+1) cos((2n+1) pi z / (2 L)) exp(-((2n+1) pi / (2 L))^2 D t).
-    (Exact solution of the problem solved by finite differences in the `massTransfer` acetylene script.)"""
+    (Exact solution of the problem that finite differences solve; checked against an explicit scheme in the unit tests.)"""
     if t <= 0:
         return c0
     s = 0.0

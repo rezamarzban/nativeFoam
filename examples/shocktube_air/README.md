@@ -1,6 +1,6 @@
 # shocktube_air: Sod-type shock tube (no chemistry, validation case)
 
-A non-reacting check of the solver and of your installation against an exact solution.
+A non-reacting check of the solver and of the installation against an exact solution.
 
 | | |
 |---|---|

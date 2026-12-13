@@ -27,7 +27,7 @@ cd examples/<name>/foam && detonationFoam_V2.0 | tee log.solver
 | [shock_block2d](shock_block2d/) | shock diffraction over a square block on a **triangle mesh** (-> prisms), `thickness`, `HLLCP`, post-shock `inlet` | 6 272 | Euler | 2.4e-4 s |
 | [mixed_blast3d](mixed_blast3d/) | the blast of `blast3d` on a **mixed hexahedra + pyramids** mesh | 4 396 | Euler | 1.5e-5 s |
 | [jet2d](jet2d/) | sonic helium jet into air: `inlet` with its own `composition`, `inlet` + `wall` on one side, `pressureOutlet`, `HLLC` | 7 200 | Euler | 1e-4 s |
-| [onestep_mechanism1d](onestep_mechanism1d/) | **your own mechanism files** (`mechanism = dict(...)`): a one-step H2 reaction fitted to the ZND induction length | 400 | NS_Sutherland | 3e-5 s |
+| [onestep_mechanism1d](onestep_mechanism1d/) | **custom mechanism files** (`mechanism = dict(...)`): a one-step H2 reaction fitted to the ZND induction length | 400 | NS_Sutherland | 3e-5 s |
 | [reflected_shock1d](reflected_shock1d/) | reflected-shock ignition of H2/O2/Ar: closed end (`slip`), post-shock `inlet`, `calc ignition` at the reflected state (1133 K, 2.87 bar) | 1 500 | Euler | 6e-4 s |
 | [shock_bubble2d](shock_bubble2d/) | Mach 1.22 shock on a helium bubble: `sphere` region with `composition` in 2-D, `symAxis` named patch, post-shock `inlet` | 8 000 | Euler | 4e-4 s |
 | [viscous_shocktube2d](viscous_shocktube2d/) | shock-induced boundary layer: mesh **graded towards the wall**, isothermal no-slip `wall`, symmetry axis | 3 000 | NS_Sutherland | 2e-4 s |
@@ -93,7 +93,7 @@ non-blocking (experimental) smoke runs.
 | viscous solver with no-slip isothermal `wall` | `flatplate2d`, `viscous_shocktube2d` |
 | patch type taken from its name (`sym...` -> symmetry) | `flatplate2d` (`symLead`), `shock_bubble2d`, `viscous_shocktube2d` (`symAxis`), `baffles2d` (`symTop`), `cube_shock3d` (`symY`, `symZ`) |
 | `inlet` with its own `composition` | `jet2d` |
-| your own `mechanism` files | `onestep_mechanism1d` |
+| custom `mechanism` files | `onestep_mechanism1d` |
 | explicit `inert` (argon) | `h2_argon1d`, `shocktube_heliumargon` |
 | every `flux_scheme` / `reconstruction` shown | `Kurganov`: `tube1d`, `flatplate2d`; `HLL` + `vanLeer`: `h2_argon1d`; `HLLC`: many (`jet2d`, `riemann2d` with `vanAlbada`, `wedge_shock2d`); `HLLCP` + `vanAlbada`: `shock_block2d`. **Not recommended:** `AUSMPlus` and `AUSMPlusUp` (the solver stopped silently in CI, `KNOWN_ISSUES.md` item 19) |
 | exact or analytical reference values | `shocktube_air`, `tadmor_sod1d` (`shocktube_check.py`), `shocktube_heliumargon` (`exact.py`), `step2d`, `shock_block2d`, `shock_bubble2d`, `viscous_shocktube2d`, `wedge_shock2d`, `reflected_shock1d` (shock relations), `ramp2d` (oblique-shock theory), `riemann2d` (published states, rescaled) |
@@ -114,7 +114,7 @@ non-blocking (experimental) smoke runs.
 | partial fill (a region replacing the composition by air) | `pde_c2h4_air_partial_fill` |
 
 Meshes were written without Gmsh by `tools/make_example_mesh.py` (re-run it to regenerate them; the registry
-`EXAMPLE_MESHES` in that file lists the mesh of every example). For your own
+`EXAMPLE_MESHES` in that file lists the mesh of every example). For other
 geometry, in Gmsh: make **physical groups** for every boundary patch (the group name becomes the patch name) and for the
 volume (2-D: the surface), and export *Mesh > Save as... > MSH version 2 ASCII* (4.1 ASCII also works).
 

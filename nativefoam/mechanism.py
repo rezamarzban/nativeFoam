@@ -4,12 +4,12 @@ A mechanism is three text files exactly as OpenFOAM-8 reads them
 (``constant/foam/{species,reactions,thermo}.foam`` in the detonationFoam
 tutorial).  nativeFoam ships ``NH3-33`` (copied from that tutorial) and can
 
-* load your own three files (``mechanism = dict(species=..., reactions=...,
+* load a custom set of three files (``mechanism = dict(species=..., reactions=...,
   thermo=...)``),
 * keep only a subset of the species (``species = [...]``): reactions that
   involve a removed species are dropped and the third-body efficiency lists
   are shortened.  The result is a *sub-mechanism*; whether it is chemically
-  adequate for your case is your decision.
+  adequate for the case at hand is the user's decision.
 """
 import os
 import re

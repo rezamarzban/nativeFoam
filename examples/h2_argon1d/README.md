@@ -39,7 +39,7 @@ python3 bin/nativefoam calc budget examples/h2_argon1d
 
 4.7 cells per induction length is far better than the other examples (0.1 to 0.8) but still below the 20 cells of a
 resolved structure: expect a numerically smeared front. Refine the mesh (`_tube_mesh` arguments in
-`tools/make_example_mesh.py`, or your own Gmsh tube) before trusting any cell-size-sensitive result.
+`tools/make_example_mesh.py`, or a Gmsh tube made for the purpose) before trusting any cell-size-sensitive result.
 
 After the run:
 ```bash

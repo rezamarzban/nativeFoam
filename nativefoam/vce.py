@@ -1,7 +1,7 @@
-"""Vapour-cloud burn-up models of the massTransfer script `gasoline_cylinder_VCE.py`, for `nativefoam calc vce`:
+"""Vapour-cloud burn-up models for `nativefoam calc vce`:
 the discrete explosion-feedback model, the continuous model with fuel limitation, and the buoyant plume that feeds them.
 
-These are the screening formulas of that script (constants as in the script); they are not validated consequence models.
+These are screening formulas with fixed constants; they are not validated consequence models.
 Standard library only.
 """
 import math

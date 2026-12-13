@@ -70,7 +70,8 @@ def bbox_centre_line(foam):
 def boundary_patches(foam):
     """Names of the patches in constant/polyMesh/boundary."""
     try:
-        txt = open(os.path.join(foam, "constant", "polyMesh", "boundary")).read()
+        with open(os.path.join(foam, "constant", "polyMesh", "boundary")) as f:
+            txt = f.read()
     except OSError:
         return []
     return re.findall(r"^\s+(\w+)\s*\n\s*\{", txt, re.M)

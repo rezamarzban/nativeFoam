@@ -1,8 +1,8 @@
 # msh41_tube1d: a mesh in Gmsh format MSH 4.1 ASCII
 
 The only example whose `mesh.msh` is **MSH 4.1** (the first lines read `$MeshFormat` / `4.1 0 8`); all the others are 2.2.
-nativeFoam reads both ASCII formats. Gmsh 4.x writes 4.1 by default, so this is the format you get from a current Gmsh
-unless you ask for version 2.
+nativeFoam reads both ASCII formats. Gmsh 4.x writes 4.1 by default, so this is the format a current Gmsh produces
+unless version 2 is requested.
 
 | | |
 |---|---|
@@ -19,7 +19,7 @@ cd examples/msh41_tube1d/foam && detonationFoam_V2.0 | tee log.solver
 **What was checked.** A unit test builds the same tube once as 2.2 and once as 4.1 and compares the converted polyMesh:
 points, faces, owner, neighbour and patches are identical. The file here is written by `tools/make_example_mesh.py`
 (function `write_v41` of `tests/meshgen.py`): one entity per physical group. A file from Gmsh itself has one entity per
-curve / surface / volume of your geometry, which the reader also handles, but that variant is **not** among the checked
+curve / surface / volume of the geometry, which the reader also handles, but that variant is **not** among the checked
 files.
 
 **Exporting from Gmsh.** Define physical groups for every boundary patch (the group name becomes the patch name) and for

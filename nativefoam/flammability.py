@@ -2,7 +2,7 @@
 pressure corrections of Burgess-Wheeler / Zabetakis.  Used by `nativefoam calc flammability` and by `calc mixing`.
 
 All limits are volume (= mole) per cent of fuel in the fuel + air mixture, for air at 25 C and 1 atm unless corrected.  They are
-screening values from handbook data and textbook correlations, not a substitute for a tested limit of your mixture.
+screening values from handbook data and textbook correlations, not a substitute for a tested limit of the mixture.
 Standard library only.
 """
 import math
