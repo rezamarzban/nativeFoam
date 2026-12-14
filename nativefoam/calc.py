@@ -787,7 +787,7 @@ def cmd_oxfuel(args):
 def cmd_pde(s, args):
     if not args.diameter or not args.length:
         raise NativeFoamError("pde: give the tube --diameter and --length [m]")
-    if args.model and args.fill < 1.0:
+    if (args.model or args.optimize) and args.fill < 1.0:
         raise NativeFoamError("--model: the impulse model is for a completely filled tube (use --fill 1)")
     D, L = args.diameter, args.length
     cj, vn = cj_state(s)
@@ -827,7 +827,7 @@ def cmd_pde(s, args):
     if "frequency" in cyc:
         print("cycle: detonation %.4g s + blow-down %.4g s + fill %.4g s = %.4g s -> up to %.4g Hz"
               % (cyc["t_det"], args.blowdown, cyc["t_fill"], cyc["period"], cyc["frequency"]))
-    if args.model:
+    if args.model or args.optimize:
         _pde_model(s, args, cj, cell)
     if args.impulse:
         m = cyc["mass"]
@@ -945,12 +945,81 @@ def _pde_model(s, args, cj, cell):
                 print("length for %.0f %% of that limit: L = %.4g m" % (100.0 * args.thrust_fraction, Lf))
             else:
                 print("with no fixed dead time (--dead-time) the thrust is independent of the length: every length gives T_inf")
+    if args.optimize:
+        f_base = f_given if f_given else (1.0 / PM.cycle_time(L, cj.D, u_fill, tdead, exh, purge) if u_fill else None)
+        _pde_optimize(args, cj, cell, I / V, D, L, I, f_base)
     print("\ndesign bounds from the detonation limits (cell size %s):" % _fmt_len(cell))
     print("  diameter >= 13 lambda = %s for a round tube (%.2f of the given diameter); thrust grows with the area, so the smallest admissible diameter is the lightest tube for a given Isp"
           % (_fmt_len(HZ.critical_tube_diameter(cell)), HZ.critical_tube_diameter(cell) / D))
     print("  length >= 7 lambda = %s so that a DDT-initiated wave can develop (not needed for direct initiation)" % _fmt_len(HZ.ddt_size_limit(cell)))
     print("  in this model I/V and Isp are independent of D and L, so no diameter or length maximises them; a longer tube pays only through the fixed dead time")
     return None
+
+
+def _pde_optimize(args, cj, cell, iv, D, L, I, f_base):
+    """Trial-and-error search over tube diameter and length with the impulse model (nativefoam.pde_model)."""
+    if not args.fill_velocity:
+        raise NativeFoamError("--optimize: give the fill velocity --fill-velocity [m/s] (and --dead-time [s]): the cycle time decides the trade")
+    d_min = HZ.critical_tube_diameter(cell)
+    d_rng = args.d_range or [d_min, 5.0 * d_min]
+    l_rng = args.l_range or [HZ.ddt_size_limit(cell), 100.0 * HZ.ddt_size_limit(cell)]
+    if d_rng[0] > d_rng[1] or l_rng[0] > l_rng[1]:
+        raise NativeFoamError("--d-range and --l-range are MIN,MAX")
+    exh, purge, tdead = args.exhaust_factor, args.purge_factor, args.dead_time or 0.0
+    obj = args.objective
+    target = args.target_thrust
+    if obj == "volume" and not target:
+        raise NativeFoamError("--objective volume needs --target-thrust [N]")
+    print("\ndesign search: impulse per volume I_V = %.5g N s/m3 (independent of the size), cycle time = %g L/U_CJ + L/u_fill (%g m/s) + %g s"
+          % (iv, exh, args.fill_velocity, tdead))
+    print("  admissible diameters %s to %s (13 lambda = %s is the lower limit unless --d-range is given), lengths %s to %s (7 lambda = %s)"
+          % (_fmt_len(d_rng[0]), _fmt_len(d_rng[1]), _fmt_len(d_min), _fmt_len(l_rng[0]), _fmt_len(l_rng[1]), _fmt_len(HZ.ddt_size_limit(cell))))
+    if args.min_ld:
+        print("  extra constraint: L / D >= %g" % args.min_ld)
+    n = args.grid
+    grid, feas, best = PM.search_designs(iv, cj.D, args.fill_velocity, d_rng, l_rng, tdead, exh, purge, obj, target, n, args.min_ld)
+    # table of thrust over 5 diameters x 5 lengths
+    ds = PM._geometric(d_rng[0], d_rng[1], 5)
+    ls = PM._geometric(l_rng[0], l_rng[1], 5)
+    print("\nthrust T [N] of a few tubes of the grid (rows: length, columns: diameter):")
+    print("%10s" % "L [m]" + "".join("%12s" % ("D=%.4g" % d) for d in ds))
+    for Lx in ls:
+        row = "%10.4g" % Lx
+        for Dx in ds:
+            if args.min_ld and Lx < args.min_ld * Dx:
+                row += "%12s" % "-"
+            else:
+                row += "%12.5g" % PM.tube_performance(iv, Dx, Lx, cj.D, args.fill_velocity, tdead, exh, purge)["T"]
+        print(row)
+    if target and not args.min_ld:
+        exact = PM.smallest_tube_for_thrust(iv, target, cj.D, args.fill_velocity, d_rng, l_rng, tdead, exh, purge)
+        if exact is None:
+            print("\nno tube within the limits reaches %g N (raise --d-range or --l-range)" % target)
+        else:
+            print("\nsmallest tube that reaches %g N (exact: T = I_V A L / cycle time, shortest admissible L):" % target)
+            _print_design(exact, iv, args)
+            if exact["L"] < exact["D"]:
+                print("  note: L / D < 1: a very short, wide tube; the model does not see initiation or transverse-wave effects of such a shape, set --min-ld to exclude it")
+    elif target:
+        print("\n(with --min-ld the exact solution is not given: the grid result below applies; raise --grid for a finer search)")
+    if best is None:
+        print("\nno tube of the %d x %d grid reaches %g N" % (n, n, target))
+    else:
+        title = {"thrust": "largest thrust within the limits (T grows with D and L, so this is the corner of the envelope)",
+                 "volume": "smallest volume of the grid that reaches the target",
+                 "thrust-per-volume": "largest thrust per volume%s" % (" with T >= %g N" % target if target else "")}[obj]
+        print("\ngrid search, objective %s:" % title)
+        _print_design(best, iv, args)
+    base_T = I * f_base if f_base else None
+    if base_T:
+        print("\nbaseline tube of the command (D %g m, L %g m): T = %.5g N, volume %.4g m3, T/V = %.5g N/m3"
+              % (D, L, base_T, math.pi / 4 * D * D * L, base_T / (math.pi / 4 * D * D * L)))
+    print("the model fixes Isp and I/V; what the search trades is size, area and cycle time; it does not see weight, valves, noise or the cost of reaching a lower dead time")
+
+
+def _print_design(d, iv, args):
+    print("  D = %.5g m, L = %.5g m (L/D = %.2f), volume %.5g m3, impulse %.5g N s, cycle %.4g s -> %.4g Hz, thrust %.5g N, T/V = %.5g N/m3, T/A = %.5g N/m2"
+          % (d["D"], d["L"], d["L"] / d["D"], d["V"], d["I"], d["tau"], d["f"], d["T"], d["T"] / d["V"], d["T"] / (math.pi / 4 * d["D"] ** 2)))
 
 
 def cj_speed_of_case(case, tname, cell):
@@ -1077,6 +1146,14 @@ def build_parser():
     g.add_argument("--dead-time", type=float, help="pde --model: fixed time per cycle that does not scale with the length [s]")
     g.add_argument("--exhaust-factor", type=float, default=10.0, help="pde --model: detonation + exhaust time in units of L/U_CJ (default 10)")
     g.add_argument("--purge-factor", type=float, default=0.0, help="pde --model: purge time as a fraction of the fill time (default 0)")
+    g.add_argument("--optimize", action="store_true", help="pde: model + design search over tube diameter and length (needs --fill-velocity; --dead-time recommended)")
+    g.add_argument("--d-range", type=lambda t: [float(v) for v in t.split(",")], help="pde --optimize: MIN,MAX tube diameter [m] (default 13 lambda to 5 x 13 lambda)")
+    g.add_argument("--l-range", type=lambda t: [float(v) for v in t.split(",")], help="pde --optimize: MIN,MAX tube length [m] (default 7 lambda to 700 lambda)")
+    g.add_argument("--target-thrust", type=float, help="pde --optimize: required average thrust [N]")
+    g.add_argument("--objective", choices=["thrust", "volume", "thrust-per-volume"], default="volume",
+                   help="pde --optimize: smallest volume reaching --target-thrust (default), largest thrust, or largest thrust per volume")
+    g.add_argument("--grid", type=int, default=40, help="pde --optimize: grid points per dimension (default 40)")
+    g.add_argument("--min-ld", type=float, help="pde --optimize: smallest allowed length / diameter")
     g.add_argument("--thrust-fraction", type=float, default=0.9, help="pde --model: fraction of the long-tube thrust used to choose the length (default 0.9)")
     return ap
 

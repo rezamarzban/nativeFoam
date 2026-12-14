@@ -74,6 +74,14 @@ For stoichiometric H2-air at 1 bar and 300 K it gives P3 = 5.98 bar, c3 = 1029 m
 CFD result of `post thrust` on the same tube can be compared with the model impulse (the model is ideal: no friction, ideal CJ front, direct initiation; the paper reports it 5 to 15 % below single-cycle experiments in unobstructed tubes and above experiments with obstacles). The output also lists
 the detonation limits (13 lambda, 7 lambda) and, for a cycle model, the thrust against the tube length.
 
+**Design search (trial and error on the equations).** `--optimize` repeats the model for a grid of diameters and lengths and reports the best tube for an objective:
+
+    python3 bin/nativefoam calc pde examples/pde_h2_air --diameter 0.05 --length 0.5 --optimize --fill-velocity 50 --dead-time 0.005 --target-thrust 100 --min-ld 3
+
+For a required average thrust of 100 N, H2-air, a fill velocity of 50 m/s and a dead time of 5 ms the exact smallest tube without a shape constraint is D = 0.132 m, L = 0.042 m (7 lambda, L/D = 0.32, 165 Hz, 5.8e-4 m3),
+and with L/D >= 3 the grid gives D = 0.078 m (13 lambda), L = 0.243 m, 90 Hz, 1.2e-3 m3; the 50 mm x 0.5 m baseline reaches 58 N. The search needs the fill velocity because the cycle time, not the impulse,
+decides the trade; the model's Isp and impulse per volume do not depend on the size. Compare the winning designs with `post thrust` on CFD cases of the same shapes.
+
 **References for the equations**
 * E. Wintenberger, J. M. Austin, M. Cooper, S. Jackson, J. E. Shepherd, "Analytical model for the impulse of single-cycle pulse detonation tube", Journal of Propulsion and Power 19(1), 22-38, 2003,
   doi:10.2514/2.6099 (preprint: https://www.shepherd.caltech.edu/EDL/publications/reprints/JPP3811.pdf; the long report with tables of predictions is GALCIT FM00-8, https://shepherd.caltech.edu/EDL/publications/reprints/FM00-8.pdf).

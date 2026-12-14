@@ -893,6 +893,55 @@ class PdeImpulseModel(unittest.TestCase):
         self.assertAlmostEqual(c3f, pl["c3"], delta=0.01 * pl["c3"])
 
 
+class PdeDesignSearch(unittest.TestCase):
+    """nativefoam.pde_model: trial-and-error and exact search over the tube size."""
+    IV, U, UF, TD = 1041.2, 1977.6, 50.0, 0.005
+
+    def test_tube_performance_is_consistent(self):
+        t = PM.tube_performance(self.IV, 0.1, 0.5, self.U, self.UF, self.TD)
+        self.assertAlmostEqual(t["V"], math.pi / 4 * 0.1 ** 2 * 0.5, places=12)
+        self.assertAlmostEqual(t["I"], self.IV * t["V"], places=9)
+        self.assertAlmostEqual(t["tau"], PM.cycle_time(0.5, self.U, self.UF, self.TD), places=12)
+        self.assertAlmostEqual(t["T"], t["I"] / t["tau"], places=9)
+        self.assertAlmostEqual(t["f"], 1.0 / t["tau"], places=12)
+
+    def test_exact_smallest_tube_reaches_the_target_and_beats_the_grid(self):
+        drng, lrng = (0.0785, 0.4), (0.042, 4.0)
+        ex = PM.smallest_tube_for_thrust(self.IV, 100.0, self.U, self.UF, drng, lrng, self.TD)
+        self.assertAlmostEqual(ex["T"], 100.0, delta=1e-9)
+        self.assertAlmostEqual(ex["L"], 0.042, places=12)                         # shortest admissible length
+        self.assertTrue(drng[0] <= ex["D"] <= drng[1])
+        grid, feas, best = PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="volume", target=100.0, n=40)
+        self.assertTrue(all(g["T"] >= 100.0 for g in feas))
+        self.assertGreaterEqual(best["V"], ex["V"] * (1 - 1e-9))                  # the exact optimum is never worse than a grid point
+        self.assertAlmostEqual(best["V"], ex["V"], delta=0.1 * ex["V"])             # and the grid is close to it
+
+    def test_exact_search_lengthens_the_tube_when_the_diameter_is_limited(self):
+        drng, lrng = (0.05, 0.08), (0.042, 4.0)
+        ex = PM.smallest_tube_for_thrust(self.IV, 100.0, self.U, self.UF, drng, lrng, self.TD)
+        self.assertIsNotNone(ex)
+        self.assertGreater(ex["L"], 0.042)
+        self.assertAlmostEqual(ex["D"], 0.08, delta=1e-6)                         # the diameter limit is active
+        self.assertAlmostEqual(ex["T"], 100.0, delta=1e-6)
+        self.assertIsNone(PM.smallest_tube_for_thrust(self.IV, 1e6, self.U, self.UF, drng, lrng, self.TD))
+
+    def test_objectives_and_constraints(self):
+        drng, lrng = (0.08, 0.4), (0.04, 4.0)
+        g, f, best = PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="thrust", n=12)
+        self.assertAlmostEqual(best["D"], 0.4, places=9)                          # thrust grows with D and L: the corner
+        self.assertAlmostEqual(best["L"], 4.0, places=9)
+        g, f, best = PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="thrust-per-volume", n=12)
+        self.assertAlmostEqual(best["L"], 0.04, places=9)                         # T/V = I_V / tau falls with L
+        g, f, best = PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="volume", target=100.0, n=30, min_ld=3.0)
+        self.assertTrue(all(x["L"] >= 3.0 * x["D"] - 1e-12 for x in g))
+        self.assertTrue(best["L"] >= 3.0 * best["D"] - 1e-12)
+        self.assertIsNone(PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="volume", target=1e7, n=8)[2])
+        with self.assertRaises(NativeFoamError):
+            PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="volume")
+        with self.assertRaises(NativeFoamError):
+            PM.search_designs(self.IV, self.U, self.UF, drng, lrng, self.TD, objective="weight")
+
+
 class PdeModelCli(unittest.TestCase):
     PDE = os.path.join(EXAMPLES, "pde_h2_air")
 
@@ -923,6 +972,28 @@ class PdeModelCli(unittest.TestCase):
         self.assertIn("constant gamma = 1.1671", out)
         self.assertIn("mixture-based Isp = I / (rho1 V g) = 125.8 s", out)
         self.assertIn("thrust at the given frequency 20 Hz: T = I f = 20.578 N", out)
+
+    def test_optimize_output(self):
+        rc, out = quiet(calc.main, ["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--optimize", "--fill-velocity", "50",
+                                    "--dead-time", "0.005", "--target-thrust", "100"])
+        self.assertEqual(rc, 0)
+        self.assertIn("design search: impulse per volume I_V = 1041.2 N s/m3", out)
+        self.assertIn("smallest tube that reaches 100 N (exact", out)
+        self.assertIn("D = 0.13242 m, L = 0.04225 m", out)
+        self.assertIn("note: L / D < 1", out)
+        self.assertIn("thrust T [N] of a few tubes of the grid", out)
+        self.assertIn("baseline tube of the command (D 0.05 m, L 0.5 m): T = 58.318 N", out)
+        rc, out = quiet(calc.main, ["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--optimize", "--fill-velocity", "50",
+                                    "--dead-time", "0.005", "--target-thrust", "100", "--min-ld", "3", "--grid", "80"])
+        self.assertIn("with --min-ld the exact solution is not given", out)
+        self.assertIn("D = 0.078464 m, L = 0.24284 m (L/D = 3.09)", out)
+
+    def test_optimize_errors(self):
+        for extra in ([], ["--fill-velocity", "50", "--objective", "volume"],
+                      ["--fill-velocity", "50", "--d-range", "0.2,0.1", "--target-thrust", "10"]):
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                rc = calc.main(["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--optimize"] + extra)
+            self.assertEqual(rc, 2, extra)
 
     def test_model_needs_a_full_tube(self):
         with contextlib.redirect_stderr(io.StringIO()):

@@ -110,3 +110,6 @@
     empirical constant (0.53 to 0.66). The thrust against length uses a simple cycle time (detonation plus exhaust of about 10 L/U_CJ, fill L/u_fill, a fixed dead time) whose terms the user supplies;
     the model itself has no optimum diameter or length. The reflected-shock warning uses the shock adiabat of air with gamma 1.4: it matches the paper for H2-air (phi 2.2) but flags H2/O2 from phi about 0.55 instead of 0.8.
     The equilibrium isentrope needs the equilibrium solver (T >= 400 K); a nozzle, a partly filled tube and multi-tube engines are outside the model.
+34. **`calc pde --optimize` optimises only what the model contains.** The search trades size, area and cycle time using the user's fill velocity, dead time and exhaust factor; the unconstrained smallest tube for a target thrust is
+    a short, wide tube (L/D < 1), outside the geometry the single-cycle model was fitted to, so `--min-ld` (and `--d-range`, `--l-range`) must come from the application. Weight, valves, purge, heat load and the dependence of the dead time on size are not modelled.
+    The result is a starting design for CFD cases (`post thrust`) and for tests, not an optimum of a real engine.

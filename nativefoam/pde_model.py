@@ -167,3 +167,74 @@ def length_for_thrust_fraction(fraction, u_cj, fill_velocity, dead_time, exhaust
         raise NativeFoamError("the thrust fraction must lie between 0 and 1")
     k = exhaust_factor / u_cj + ((1.0 + purge_factor) / fill_velocity if fill_velocity else 0.0)
     return fraction / (1.0 - fraction) * dead_time / k
+
+
+# ------------------------------------------------------------------------------------ design search
+def tube_performance(iv, diameter, length, u_cj, fill_velocity, dead_time=0.0, exhaust_factor=10.0, purge_factor=0.0):
+    """Impulse, frequency and thrust of a round tube whose impulse per volume is `iv` [N s/m3]."""
+    area = math.pi / 4.0 * diameter * diameter
+    volume = area * length
+    impulse_ = iv * volume
+    tau = cycle_time(length, u_cj, fill_velocity, dead_time, exhaust_factor, purge_factor)
+    f = 1.0 / tau
+    return dict(D=diameter, L=length, V=volume, I=impulse_, f=f, T=impulse_ * f, tau=tau)
+
+
+def _geometric(lo, hi, n):
+    if n < 2 or hi <= lo:
+        return [lo]
+    r = (hi / lo) ** (1.0 / (n - 1))
+    return [lo * r ** i for i in range(n)]
+
+
+def search_designs(iv, u_cj, fill_velocity, d_range, l_range, dead_time=0.0, exhaust_factor=10.0, purge_factor=0.0,
+                   objective="thrust", target=None, n=25, min_ld=None):
+    """Trial-and-error search (log-spaced grid of n x n tubes) over diameter and length with the impulse model.
+    Objectives: 'thrust' (largest T), 'volume' (smallest V that reaches `target`), 'thrust-per-volume' (largest T/V, T >= target if given).
+    Returns (grid, feasible, best) where best is the chosen design (or None when no tube reaches the target).
+    Because the model's impulse per volume does not depend on the size, the search only trades area and length through the cycle time;
+    `min_ld` (smallest L/D) is an optional extra constraint."""
+    if objective not in ("thrust", "volume", "thrust-per-volume"):
+        raise NativeFoamError("objective: thrust, volume or thrust-per-volume")
+    if objective == "volume" and not target:
+        raise NativeFoamError("objective 'volume' needs a target thrust")
+    grid = []
+    for D in _geometric(d_range[0], d_range[1], n):
+        for L in _geometric(l_range[0], l_range[1], n):
+            if min_ld and L < min_ld * D:
+                continue
+            grid.append(tube_performance(iv, D, L, u_cj, fill_velocity, dead_time, exhaust_factor, purge_factor))
+    feas = [g for g in grid if (target is None or g["T"] >= target)]
+    if not feas:
+        return grid, feas, None
+    if objective == "thrust":
+        best = max(feas, key=lambda g: (g["T"], -g["V"]))
+    elif objective == "volume":
+        best = min(feas, key=lambda g: (g["V"], -g["T"]))
+    else:
+        best = max(feas, key=lambda g: g["T"] / g["V"])
+    return grid, feas, best
+
+
+def smallest_tube_for_thrust(iv, target, u_cj, fill_velocity, d_range, l_range, dead_time=0.0, exhaust_factor=10.0, purge_factor=0.0):
+    """Exact smallest-volume tube that reaches `target` thrust: T = iv A L / tau(L), so for a length L the area is A = T tau(L) / (iv L)
+    (clipped to the diameter limits) and the volume T tau(L) / iv grows with L: the shortest admissible length that keeps D <= d_max is optimal.
+    Returns the design or None when even the longest tube at the largest diameter falls short."""
+    def need(L):
+        tau = cycle_time(L, u_cj, fill_velocity, dead_time, exhaust_factor, purge_factor)
+        return math.sqrt(4.0 * target * tau / (math.pi * iv * L))
+    lo, hi = l_range
+    if need(hi) > d_range[1]:
+        return None                                             # the required diameter falls with L: even L_max is not enough
+    L = lo
+    if need(lo) > d_range[1]:                                   # find the shortest L with need(L) <= d_max by bisection
+        a, b = lo, hi
+        for _ in range(200):
+            m = math.sqrt(a * b)
+            if need(m) > d_range[1]:
+                a = m
+            else:
+                b = m
+        L = b
+    D = max(need(L), d_range[0])
+    return tube_performance(iv, D, L, u_cj, fill_velocity, dead_time, exhaust_factor, purge_factor)
