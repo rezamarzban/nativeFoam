@@ -65,6 +65,24 @@ per patch and in total, over the output times:
 (round tube) or the 3-6 lambda channel width, L / lambda against 7 lambda, the cycle time and frequency from a fill velocity and a blow-down time, and, from the impulse of `post thrust`, the
 Isp and the average thrust. **`calc nozzle`** gives the steady-flow counterpart for a rocket-type nozzle on the exhaust (c*, CF, Isp, optimum area ratio, throat and exit diameters, divergent length and half-angle trade-off).
 
+## Impulse and thrust from equations (no CFD)
+`calc pde --model` evaluates the analytical single-cycle model of a straight detonation tube (completely filled, directly initiated, open at one end):
+
+    python3 bin/nativefoam calc pde examples/pde_h2_air --diameter 0.05 --length 0.5 --model --fuel H2 --fill-velocity 50 --dead-time 0.005
+
+For stoichiometric H2-air at 1 bar and 300 K it gives P3 = 5.98 bar, c3 = 1029 m/s, alpha = 1.107, I/V = 1041 N s/m3, a mixture-based Isp of 125 s and a fuel-based Isp of 4380 s; the
+CFD result of `post thrust` on the same tube can be compared with the model impulse (the model is ideal: no friction, ideal CJ front, direct initiation; the paper reports it 5 to 15 % below single-cycle experiments in unobstructed tubes and above experiments with obstacles). The output also lists
+the detonation limits (13 lambda, 7 lambda) and, for a cycle model, the thrust against the tube length.
+
+**References for the equations**
+* E. Wintenberger, J. M. Austin, M. Cooper, S. Jackson, J. E. Shepherd, "Analytical model for the impulse of single-cycle pulse detonation tube", Journal of Propulsion and Power 19(1), 22-38, 2003,
+  doi:10.2514/2.6099 (preprint: https://www.shepherd.caltech.edu/EDL/publications/reprints/JPP3811.pdf; the long report with tables of predictions is GALCIT FM00-8, https://shepherd.caltech.edu/EDL/publications/reprints/FM00-8.pdf).
+  Eqs. 8 (impulse), 12-13 and 29 (Taylor wave), 18-19 (alpha), 24 (quick formula, K about 4.3), 32-45 (effective energy and the Isp scaling) are implemented.
+* The erratum, Journal of Propulsion and Power 20(4), 765-767, 2004 (https://www.shepherd.caltech.edu/EDL/publications/reprints/errata3811.pdf): the plateau state from the equilibrium isentrope, gamma_e at the CJ state, revised Table 2
+  (used as the validation table). Related comments: Heiser and Pratt, J. Propulsion and Power 20(1), 189-191, 2004; Radulescu and Hanson, J. Propulsion and Power 20(5), 957-959, 2004.
+* Cited by the paper for the other ingredients: Zitoun and Desbordes, Combustion Science and Technology 144, 93-114, 1999 (single-cycle impulse, beta); Endo and Fujiwara, Transactions of the Japan Society for Aeronautical and Space Sciences 44(146), 217-222, 2002;
+  Heiser and Pratt, "Thermodynamic cycle analysis of pulse detonation engines", J. Propulsion and Power 18(1), 68-76, 2002 (cycle upper bounds); Dorofeev et al., Shock Waves 10, 2000 (L > 7 lambda).
+
 ## What is not done yet
 The optimisation itself is left to the user: run the family of cases (chamber length and diameter, converging angle, bell length: `pde2d` parameters) and compare the `post thrust` impulses and Isp; the calculators
-only bound the search space (cell size, 13 lambda, 7 lambda, divergence efficiency). An axisymmetric model, a refill/purge cycle and an ambient plume outside the exit plane are still future work.
+only bound the search space (cell size, 13 lambda, 7 lambda, divergence efficiency, and the thrust-against-length trade of `calc pde --model`). An axisymmetric model, a refill/purge cycle and an ambient plume outside the exit plane are still future work.

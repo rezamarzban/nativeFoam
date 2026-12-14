@@ -39,6 +39,7 @@ from . import cellsize as CS
 from . import flammability as FL
 from . import vce as VC
 from . import propulsion as PR
+from . import pde_model as PM
 
 
 class Setup(object):
@@ -786,6 +787,8 @@ def cmd_oxfuel(args):
 def cmd_pde(s, args):
     if not args.diameter or not args.length:
         raise NativeFoamError("pde: give the tube --diameter and --length [m]")
+    if args.model and args.fill < 1.0:
+        raise NativeFoamError("--model: the impulse model is for a completely filled tube (use --fill 1)")
     D, L = args.diameter, args.length
     cj, vn = cj_state(s)
     th = s.th
@@ -824,6 +827,8 @@ def cmd_pde(s, args):
     if "frequency" in cyc:
         print("cycle: detonation %.4g s + blow-down %.4g s + fill %.4g s = %.4g s -> up to %.4g Hz"
               % (cyc["t_det"], args.blowdown, cyc["t_fill"], cyc["period"], cyc["frequency"]))
+    if args.model:
+        _pde_model(s, args, cj, cell)
     if args.impulse:
         m = cyc["mass"]
         print("impulse per pulse %.5g N s: Isp (whole charge) = %.1f s" % (args.impulse, args.impulse / (m * PR.G0)))
@@ -837,6 +842,115 @@ def cmd_pde(s, args):
         elif args.frequency:
             print("average thrust at %g Hz: %.5g N" % (args.frequency, args.impulse * args.frequency))
     return 0
+
+
+def _transmitted_shock_pressure(p0, T0, u):
+    """Pressure behind a shock in ambient air (gamma 1.4, R 287 J/(kg K)) that moves the gas at velocity u (Eq. 1 of the impulse paper)."""
+    g = 1.4
+    c0 = math.sqrt(g * 287.0 * T0)
+    lo, hi = 0.0, 1e4 * p0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        x = mid / p0
+        du = c0 * x / (g * math.sqrt(1.0 + (g + 1.0) / (2.0 * g) * x))
+        if du < u:
+            lo = mid
+        else:
+            hi = mid
+    return p0 + 0.5 * (lo + hi)
+
+
+def _pde_model(s, args, cj, cell):
+    th, eq = s.th, _eq(s)
+    if args.fill < 1.0:
+        raise NativeFoamError("--model: the impulse model is for a completely filled tube (use --fill 1)")
+    D, L = args.diameter, args.length
+    p0 = HZ.P_ATM if args.p0 is None else args.p0
+    A = math.pi / 4.0 * D * D
+    V = A * L
+    u2 = cj.D - cj.w
+    iso = PM.ProductIsentrope(th, eq, s.Y, cj)
+    pl = iso.plateau(u2)
+    if args.isentrope == "frozen":
+        g = args.gamma if args.gamma is not None else pl["gamma_e"]
+        p3, c3 = PM.frozen_plateau(g, cj.w, cj.D, cj.p)
+        gam = g
+        how = "constant gamma = %.4f, c3 = c2 - (g-1) u2 / 2 (original paper)" % g
+    else:
+        p3, c3, gam = pl["p3"], pl["c3"], pl["gamma_e"]
+        how = "Riemann integral along the equilibrium isentrope (%d steps; erratum)" % pl["steps"]
+    alpha = PM.alpha_parameter(gam, cj.w, c3, cj.D)
+    beta = args.decay_beta
+    I = PM.impulse(A, L, p0, p3, cj.D, c3, alpha, beta)
+    rho0 = th.rho(s.T, s.p, s.Y)
+    M = rho0 * V
+    print("\nsingle-cycle impulse model (Wintenberger, Austin, Cooper, Jackson and Shepherd, J. Propulsion and Power 19(1), 2003, with the 2004 erratum)")
+    print("  inputs: P0 = %.5g Pa, U_CJ = %.1f m/s, c2 = %.1f m/s (equilibrium), u2 = U_CJ - c2 = %.1f m/s, P2 = %.5g Pa, gamma_e = %.4f" %
+          (p0, cj.D, cj.w, u2, cj.p, pl["gamma_e"]))
+    print("  plateau behind the Taylor wave: %s" % how)
+    print("    P3 = %.5g Pa (%.3f P2),  c3 = %.1f m/s,  U_CJ / c3 = %.3f" % (p3, p3 / cj.p, c3, cj.D / c3))
+    print("  alpha = %.4f (Eq. 19), beta = %.2f (empirical, 0.53 to 0.66 in the experiments)" % (alpha, beta))
+    t1, t2, t3 = L / cj.D, alpha * L / c3, beta * L / c3
+    print("  times: t1 = L/U_CJ = %.4g s (detonation), t2 = alpha L/c3 = %.4g s (reflected wave crosses the Taylor wave), t3 = beta L/c3 = %.4g s (decay)"
+          % (t1, t2, t3))
+    print("  I = A (P3 - P0) [L/U_CJ + (alpha + beta) L/c3] = %.5g N s;  I/V = %.5g N s/m3" % (I, I / V))
+    print("  mixture-based Isp = I / (rho1 V g) = %.1f s   (charge %.5g kg)" % (I / (M * PR.G0), M))
+    if args.fuel:
+        names = args.fuel.split(",")
+        yf = sum(s.Y[th.index[n]] for n in names if n in th.index)
+        if yf > 0:
+            print("  fuel-based Isp (%s, mass fraction %.4g) = %.0f s" % (args.fuel, yf, I / (M * yf * PR.G0)))
+    K = PM.k_factor(cj.D, c3, alpha, beta)
+    print("  quick formula I = K (P3 - P0) V / U_CJ with K = %.3f (the paper quotes about 4.3)" % K)
+    c1 = th.sound_speed(s.T, s.Y)
+    R1 = 8314.462618 / th.mean_W(s.Y)
+    q = PM.effective_energy(gam, R1, s.T, cj.D / c1)
+    print("  effective energy release q = %.4g MJ/kg (one-gamma, Eq. 45);  Isp ~ 0.058 sqrt(q) = %.0f s (a scaling check, not the model)" % (q / 1e6, PM.isp_from_energy(q)))
+    pt = _transmitted_shock_pressure(p0, s.T, u2)
+    if pt > cj.p:
+        print("  WARNING: the CJ state lies below the shock adiabat of the transmitted shock (P_t = %.4g Pa > P2): the wave reflected at the open end is a SHOCK,"
+              % pt)
+        print("           which the model does not assume (as for H2/O2 at phi > 0.8): the estimate is less reliable")
+    else:
+        print("  the wave reflected at the open end is an expansion (transmitted-shock pressure %.4g Pa < P2): the model applies" % pt)
+    print("  validity: ideal CJ detonation, direct initiation, completely filled tube, no friction or heat loss; agreement with experiments is about +-15 %;")
+    print("            a tube below the critical size or a mixture that needs DDT delivers less (the factor is not in the model)")
+    # cycle, thrust and the trade of the tube length
+    f_given = args.frequency
+    u_fill = args.fill_velocity
+    exh, purge, tdead = args.exhaust_factor, args.purge_factor, args.dead_time or 0.0
+    if f_given or u_fill:
+        if f_given:
+            f = f_given
+            print("\nthrust at the given frequency %g Hz: T = I f = %.5g N  (%.5g N per m2 of tube cross-section)" % (f, I * f, I * f / A))
+        else:
+            tau = PM.cycle_time(L, cj.D, u_fill, tdead, exh, purge)
+            f = 1.0 / tau
+            print("\ncycle time = %g L/U_CJ (detonation + exhaust, the paper's estimate is about 10) + L/u_fill (u_fill = %g m/s%s) + dead time %g s = %.4g s -> f = %.4g Hz"
+                  % (exh, u_fill, ", purge factor %g" % purge if purge else "", tdead, tau, f))
+            print("thrust T = I f = %.5g N  (%.5g N per m2 of tube cross-section)" % (I * f, I * f / A))
+        if u_fill and not f_given:
+            k = exh / cj.D + (1.0 + purge) / u_fill
+            T_inf = I / (L) * 1.0 / k
+            print("\nthrust against tube length (diameter %g m; the impulse per volume and Isp do not depend on the size, the dead time does):" % D)
+            print("%12s %12s %12s %12s %10s" % ("L [m]", "I [N s]", "f [Hz]", "T [N]", "T/T_inf"))
+            for fac in (0.25, 0.5, 1.0, 2.0, 4.0):
+                Lx = L * fac
+                Ix = I * fac
+                fx = 1.0 / PM.cycle_time(Lx, cj.D, u_fill, tdead, exh, purge)
+                print("%12.4g %12.5g %12.5g %12.5g %10.3f" % (Lx, Ix, fx, Ix * fx, Ix * fx / T_inf))
+            print("limit for a long tube (dead time negligible): T_inf = %.5g N" % T_inf)
+            if tdead > 0:
+                Lf = PM.length_for_thrust_fraction(args.thrust_fraction, cj.D, u_fill, tdead, exh, purge)
+                print("length for %.0f %% of that limit: L = %.4g m" % (100.0 * args.thrust_fraction, Lf))
+            else:
+                print("with no fixed dead time (--dead-time) the thrust is independent of the length: every length gives T_inf")
+    print("\ndesign bounds from the detonation limits (cell size %s):" % _fmt_len(cell))
+    print("  diameter >= 13 lambda = %s for a round tube (%.2f of the given diameter); thrust grows with the area, so the smallest admissible diameter is the lightest tube for a given Isp"
+          % (_fmt_len(HZ.critical_tube_diameter(cell)), HZ.critical_tube_diameter(cell) / D))
+    print("  length >= 7 lambda = %s so that a DDT-initiated wave can develop (not needed for direct initiation)" % _fmt_len(HZ.ddt_size_limit(cell)))
+    print("  in this model I/V and Isp are independent of D and L, so no diameter or length maximises them; a longer tube pays only through the fixed dead time")
+    return None
 
 
 def cj_speed_of_case(case, tname, cell):
@@ -956,6 +1070,14 @@ def build_parser():
     g.add_argument("--impulse", type=float, help="pde: impulse of one pulse [N s] (from `post thrust`)")
     g.add_argument("--fuel", help="pde: fuel species (comma list) for the fuel-based Isp")
     g.add_argument("--cell-size", type=float, help="pde: detonation cell size [m] instead of factor x induction length")
+    g.add_argument("--model", action="store_true", help="pde: single-cycle impulse model (Wintenberger et al.): I, Isp, thrust, tube-length trade")
+    g.add_argument("--decay-beta", type=float, default=PM.BETA, help="pde --model: pressure-decay parameter beta of the model (default 0.53)")
+    g.add_argument("--isentrope", choices=["equilibrium", "frozen"], default="equilibrium",
+                   help="pde --model: product isentrope of the Taylor wave (equilibrium integral, or constant gamma)")
+    g.add_argument("--dead-time", type=float, help="pde --model: fixed time per cycle that does not scale with the length [s]")
+    g.add_argument("--exhaust-factor", type=float, default=10.0, help="pde --model: detonation + exhaust time in units of L/U_CJ (default 10)")
+    g.add_argument("--purge-factor", type=float, default=0.0, help="pde --model: purge time as a fraction of the fill time (default 0)")
+    g.add_argument("--thrust-fraction", type=float, default=0.9, help="pde --model: fraction of the long-tube thrust used to choose the length (default 0.9)")
     return ap
 
 

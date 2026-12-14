@@ -105,3 +105,8 @@
     needs a length or efficiency limit as input. None of this has been compared with an engine test or with NASA CEA beyond the order of magnitude (H2/O2: c* 2363 m/s, Isp vacuum 466 s at A_e/A* = 40).
 32. **`post thrust` uses the pressure of the cell next to each wall face** (first order) and only the listed wall patches, so it sees the pressure force of a closed pulse but not the momentum
     of a steady jet leaving through an open plane; planar half-section meshes need `--scale`.
+33. **`calc pde --model` is the published ideal model, not a prediction of a real engine.** It assumes a completely filled tube, direct initiation of an ideal CJ detonation, no friction or heat loss and an expansion wave
+    reflected at the open end; the authors report about +-15 % agreement with single-cycle experiments and lower impulse when DDT is needed or the tube is near the detonation limit. beta = 0.53 is an
+    empirical constant (0.53 to 0.66). The thrust against length uses a simple cycle time (detonation plus exhaust of about 10 L/U_CJ, fill L/u_fill, a fixed dead time) whose terms the user supplies;
+    the model itself has no optimum diameter or length. The reflected-shock warning uses the shock adiabat of air with gamma 1.4: it matches the paper for H2-air (phi 2.2) but flags H2/O2 from phi about 0.55 instead of 0.8.
+    The equilibrium isentrope needs the equilibrium solver (T >= 400 K); a nozzle, a partly filled tube and multi-tube engines are outside the model.

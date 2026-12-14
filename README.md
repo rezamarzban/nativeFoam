@@ -70,7 +70,7 @@ nativefoam calc blast --vessel-p 1e7 --vessel-v 1 --symmetry 8   # TNT equivalen
                                  # (also: calc bleve, calc mixing, calc vce: no mechanism needed)
 nativefoam calc flammability mycase   # LEL / UEL of the case's mixture (Le Chatelier), T and p corrections; cellsize also gives the Gavrikov cell size
 nativefoam calc nozzle mycase --pc 7e6 --eps 40 --p0 0 --At 0.01   # rocket nozzle: c*, CF, thrust, Isp (equilibrium / frozen / ideal), sizing, angle sweep
-nativefoam calc rocket --isp 300 --dv 3000 --m0 10000              # Tsiolkovsky; also: calc oxfuel C3H8 (stoichiometric O/F), calc pde mycase --diameter D --length L
+nativefoam calc rocket --isp 300 --dv 3000 --m0 10000              # Tsiolkovsky; also: calc oxfuel C3H8 (stoichiometric O/F), calc pde mycase --diameter D --length L [--model: PDE impulse, Isp, thrust]
 nativefoam post thrust mycase --patches head,convWall,bellWall --scale 2   # thrust, impulse and Isp of a pulse from the wall pressure
 nativefoam calc znd mycase       # reaction-zone length and 'cells per induction length' of the case's mesh
 nativefoam post front mycase/foam --cj   # measured front speed / D_CJ   (also: info history probe profile integrals csv)

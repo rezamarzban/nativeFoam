@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 
 from nativefoam import (NativeFoamError, mechanism as M, thermo as TH, kinetics as K,       # noqa: E402
                         equilibrium as EQ, detonation as DT, reactor as RX, cli, calc, post,
-                        animate, gifenc, draw, foamio, propulsion as PR)
+                        animate, gifenc, draw, foamio, propulsion as PR, pde_model as PM)
 import synth   # noqa: E402
 
 H2 = ["N2", "H", "H2", "O", "OH", "H2O", "HO2", "H2O2", "O2"]
@@ -796,6 +796,137 @@ class PropulsionFormulas(unittest.TestCase):
         self.assertAlmostEqual(c["period"], c["t_det"] + 2e-3 + 0.01, places=12)
         self.assertAlmostEqual(c["frequency"], 1.0 / c["period"], places=9)
         self.assertNotIn("frequency", PR.pde_cycle(0.85, 0.05, 0.5, 1.0, 1980.0, fill_velocity=50.0))
+
+
+class PdeImpulseModel(unittest.TestCase):
+    """nativefoam.pde_model against the closed forms and the tables of the published model (Wintenberger et al. 2003, erratum 2004)."""
+
+    def test_one_gamma_example_of_the_paper(self):
+        g, M_ = 1.2, 5.6                                  # q / R T1 = 40 gamma 1.2: M_CJ = 5.6, P_CJ / P1 = 17.5
+        U = M_
+        P2 = (1.0 + g * M_ * M_) / (g + 1.0)
+        self.assertAlmostEqual(P2, 17.5, delta=0.1)
+        c2 = U * (1.0 + g * M_ * M_) / ((g + 1.0) * M_ * M_)
+        P3, c3 = PM.frozen_plateau(g, c2, U, P2)
+        a = PM.alpha_parameter(g, c2, c3, U)
+        self.assertAlmostEqual(a, 1.10, delta=0.02)                              # "alpha ~ 1.1"
+        self.assertTrue(0.324 <= P3 / P2 <= 0.40)                                # 0.324 ... 0.375 quoted for real mixtures
+        self.assertAlmostEqual(PM.alpha_one_gamma(g, M_), a, places=12)
+        iv = (P3 - 1.0) * (1.0 / U + (a + PM.BETA) / c3) * U                    # I/V * U_CJ / P1
+        self.assertAlmostEqual(iv, 22.6, delta=0.05 * 22.6)                      # numerical simulation of the paper: 22.6
+        self.assertAlmostEqual(PM.k_factor(U, c3, a), 4.16, delta=0.05)
+
+    def test_frozen_plateau_is_the_taylor_wave_relation(self):
+        g, c2, U, P2 = 1.17, 1100.0, 1975.0, 15.6e5
+        P3, c3 = PM.frozen_plateau(g, c2, U, P2)
+        self.assertAlmostEqual(c3, 0.5 * ((g + 1.0) * c2 - (g - 1.0) * U), places=9)                # Eq. 12
+        bracket = 1.0 - (g - 1.0) / (g + 1.0) * (1.0 - U / c3)                                      # Eq. 29
+        self.assertAlmostEqual(P3 / P2, bracket ** (-2.0 * g / (g - 1.0)), places=12)
+        self.assertLess(P3, P2)
+
+    def test_alpha_is_about_1_1_for_detonations(self):
+        for g in (1.12, 1.17, 1.25):
+            for M_ in (4.5, 6.0, 8.0):
+                self.assertTrue(1.0 < PM.alpha_one_gamma(g, M_) < 1.2, (g, M_))
+
+    def test_impulse_scales_with_volume_and_effective_energy(self):
+        i1 = PM.impulse(0.002, 0.5, 1e5, 6e5, 1975.0, 1030.0, 1.1)
+        self.assertAlmostEqual(PM.impulse(0.002, 1.0, 1e5, 6e5, 1975.0, 1030.0, 1.1), 2.0 * i1, places=9)
+        self.assertAlmostEqual(PM.impulse(0.004, 0.5, 1e5, 6e5, 1975.0, 1030.0, 1.1), 2.0 * i1, places=9)
+        self.assertEqual(PM.impulse(0.002, 0.5, 6e5, 6e5, 1975.0, 1030.0, 1.1), 0.0)
+        # Eq. 45 and Isp ~ 0.058 sqrt(q) of the erratum (stoichiometric H2-air: q 4.17 MJ/kg -> about 118 s)
+        self.assertAlmostEqual(PM.isp_from_energy(4.17e6), 118.4, delta=0.5)
+        q = PM.effective_energy(1.2, 287.0, 300.0, 5.0)
+        self.assertAlmostEqual(q, 1.2 * 287.0 * 300.0 / (2.0 * (1.44 - 1.0)) * (5.0 - 0.2) ** 2, places=6)
+
+    def test_cycle_and_length_trade(self):
+        U, uf, td = 1975.0, 50.0, 0.005
+        self.assertAlmostEqual(PM.cycle_time(0.5, U, uf, td, 10.0), 10 * 0.5 / U + 0.5 / uf + td, places=12)
+        self.assertAlmostEqual(PM.cycle_time(0.5, U, None, 0.0, 10.0), 10 * 0.5 / U, places=12)
+        k = 10.0 / U + 1.0 / uf
+        for frac in (0.5, 0.9, 0.99):
+            L = PM.length_for_thrust_fraction(frac, U, uf, td)
+            self.assertAlmostEqual(L / (k * L + td) / (1.0 / k), frac, places=12)              # T/T_inf as a function of L
+        with self.assertRaises(NativeFoamError):
+            PM.length_for_thrust_fraction(1.0, U, uf, td)
+
+    def _impulse_of(self, mech_name, species, comp, step=0.98):
+        mech = M.load(mech_name)
+        if species:
+            mech = mech.subset(species)
+        th = TH.Thermo(mech)
+        eq = EQ.Equilibrium(th)
+        Y = th.dict_to_Y(comp)
+        cj, vn = DT.chapman_jouguet(th, eq, Y, 300.0, 101325.0)
+        pl = PM.ProductIsentrope(th, eq, Y, cj).plateau(cj.D - cj.w, step)
+        a = PM.alpha_parameter(pl["gamma_e"], cj.w, pl["c3"], cj.D)
+        isp = PM.impulse(1.0, 1.0, 101325.0, pl["p3"], cj.D, pl["c3"], a) / (th.rho(300.0, 101325.0, Y) * PM.G0)
+        return cj, pl, isp
+
+    def test_equilibrium_isentrope_reproduces_the_erratum_table(self):
+        # erratum Table 2, 1 bar and 300 K: U_CJ [m/s], gamma_e, mixture-based Isp [s]
+        for name, species, comp, U, g, isp_ref in (
+                ("H2-O2", H2, {"H2": 2, "O2": 1}, 2840.0, 1.129, 189.0),
+                ("H2-air", H2, {"H2": 2, "O2": 1, "N2": 3.76}, 1971.0, 1.163, 124.0)):
+            cj, pl, isp = self._impulse_of("NH3-33", species, comp)
+            self.assertAlmostEqual(cj.D, U, delta=0.01 * U, msg=name)
+            self.assertAlmostEqual(pl["gamma_e"], g, delta=0.006, msg=name)
+            self.assertAlmostEqual(isp, isp_ref, delta=0.025 * isp_ref, msg=name)
+
+    def test_equilibrium_isentrope_hydrocarbons_with_gri30(self):
+        for name, comp, U, g, isp_ref in (("C2H4-air", {"C2H4": 1, "O2": 3, "N2": 11.28}, 1825.0, 1.161, 118.0),
+                                          ("C3H8-air", {"C3H8": 1, "O2": 5, "N2": 18.8}, 1801.0, 1.166, 116.0)):
+            cj, pl, isp = self._impulse_of("GRI30", None, comp)
+            self.assertAlmostEqual(cj.D, U, delta=0.01 * U, msg=name)
+            self.assertAlmostEqual(pl["gamma_e"], g, delta=0.006, msg=name)
+            self.assertAlmostEqual(isp, isp_ref, delta=0.025 * isp_ref, msg=name)
+
+    def test_plateau_is_converged_in_the_pressure_step(self):
+        _, a, i1 = self._impulse_of("NH3-33", H2, {"H2": 2, "O2": 1, "N2": 3.76}, 0.97)
+        _, b, i2 = self._impulse_of("NH3-33", H2, {"H2": 2, "O2": 1, "N2": 3.76}, 0.99)
+        self.assertAlmostEqual(a["p3"], b["p3"], delta=2e-3 * b["p3"])
+        self.assertAlmostEqual(i1, i2, delta=3e-3 * i2)
+        # the equilibrium plateau is close to the constant-gamma analytic one
+        cj, pl, _ = self._impulse_of("NH3-33", H2, {"H2": 2, "O2": 1, "N2": 3.76})
+        p3f, c3f = PM.frozen_plateau(pl["gamma_e"], cj.w, cj.D, cj.p)
+        self.assertAlmostEqual(p3f, pl["p3"], delta=0.02 * pl["p3"])
+        self.assertAlmostEqual(c3f, pl["c3"], delta=0.01 * pl["c3"])
+
+
+class PdeModelCli(unittest.TestCase):
+    PDE = os.path.join(EXAMPLES, "pde_h2_air")
+
+    def test_model_output_for_h2_air(self):
+        rc, out = quiet(calc.main, ["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--model", "--fuel", "H2",
+                                    "--fill-velocity", "50", "--dead-time", "0.005"])
+        self.assertEqual(rc, 0)
+        self.assertIn("single-cycle impulse model (Wintenberger", out)
+        self.assertIn("gamma_e = 1.1671", out)
+        self.assertIn("mixture-based Isp = I / (rho1 V g) = 125.0 s", out)
+        self.assertIn("fuel-based Isp (H2, mass fraction 0.02852) = 4382 s", out)
+        self.assertIn("the model applies", out)
+        self.assertIn("f = 57.05 Hz", out)
+        self.assertIn("length for 90 % of that limit: L = 1.796 m", out)
+        self.assertIn("no diameter or length maximises them", out)
+
+    def test_model_flags_a_reflected_shock_for_stoichiometric_h2_o2(self):
+        rc, out = quiet(calc.main, ["pde", "--mechanism", "NH3-33", "--species", ",".join(H2), "--composition", "H2:2,O2:1",
+                                    "--diameter", "0.1", "--length", "1", "--model"])
+        self.assertEqual(rc, 0)
+        self.assertIn("mixture-based Isp = I / (rho1 V g) = 190.4 s", out)
+        self.assertIn("WARNING: the CJ state lies below the shock adiabat", out)
+
+    def test_frozen_isentrope_and_given_frequency(self):
+        rc, out = quiet(calc.main, ["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--model", "--isentrope", "frozen",
+                                    "--frequency", "20"])
+        self.assertEqual(rc, 0)
+        self.assertIn("constant gamma = 1.1671", out)
+        self.assertIn("mixture-based Isp = I / (rho1 V g) = 125.8 s", out)
+        self.assertIn("thrust at the given frequency 20 Hz: T = I f = 20.578 N", out)
+
+    def test_model_needs_a_full_tube(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(calc.main(["pde", self.PDE, "--diameter", "0.05", "--length", "0.5", "--model", "--fill", "0.5"]), 2)
 
 
 class PropulsionCli(unittest.TestCase):
