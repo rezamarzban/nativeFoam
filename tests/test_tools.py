@@ -1303,3 +1303,17 @@ class VapourCloudModel(unittest.TestCase):
         rc, out = quiet(calc.main, ["vce", "--M-total", "20", "--M0", "0.2", "--growth-factor", "1.3", "--z", "2"])
         self.assertEqual(rc, 0)
         self.assertIn("vapour plume", out)
+
+
+class CalcHelp(unittest.TestCase):
+    """`nativefoam calc --help` once crashed: a literal '%' in an option's help text (argparse treats it as a format character)."""
+
+    def test_help_text_formats(self):
+        text = calc.build_parser().format_help()
+        self.assertIn("--lel", text)
+        self.assertIn("[vol %]", text)
+
+    def test_help_exits_cleanly(self):
+        with self.assertRaises(SystemExit) as cm:
+            quiet(calc.main, ["--help"])
+        self.assertEqual(cm.exception.code, 0)
