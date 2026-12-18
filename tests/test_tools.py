@@ -1317,3 +1317,49 @@ class CalcHelp(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             quiet(calc.main, ["--help"])
         self.assertEqual(cm.exception.code, 0)
+
+
+class CalcValidation(unittest.TestCase):
+    """Invalid input of the propulsion / hazard commands gives a one-line error (exit code 2), never a traceback or a meaningless number."""
+    PDE = os.path.join(EXAMPLES, "pde_h2_air")
+    NOZ = ["nozzle", "--pc", "7e6", "--Tt", "3000", "--gamma", "1.2", "--R", "400", "--eps", "5"]
+    TUBE = ["pde", PDE, "--diameter", "0.05", "--length", "0.5"]
+
+    def rejected(self, argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = calc.main(argv)
+        self.assertEqual(rc, 2, argv)
+        self.assertIn("nativefoam calc: error:", err.getvalue())
+
+    def test_nozzle(self):
+        for bad in (["--pc", "-1"], ["--gamma", "0.9"], ["--gamma", "1.0"], ["--Tt", "0"], ["--R", "-5"], ["--thrust", "-5"], ["--At", "0"],
+                    ["--At", "0.01", "--half-angle", "0"], ["--At", "0.01", "--half-angle", "90"], ["--At", "0.01", "--contraction", "0.5"],
+                    ["--At", "0.01", "--max-length", "0"], ["--At", "0.01", "--angles", "10,95"], ["--At", "0.01", "--lambda-min", "1.5"], ["--p0", "-1"]):
+            self.rejected(self.NOZ + bad)
+
+    def test_rocket_oxfuel_blast_bleve_mixing_cellsize(self):
+        for argv in (["rocket", "--isp", "-300", "--dv", "3000", "--m0", "1000"], ["rocket", "--isp", "300", "--m0", "1000", "--mf", "2000"],
+                     ["rocket", "--isp", "300", "--dv", "3000", "--structure-fraction", "2"], ["oxfuel", "--phi", "0"], ["oxfuel", "H2", "--phi", "-1"],
+                     ["blast", "--energy", "-5"], ["blast", "--energy", "1e6", "--gamma", "0.9", "--radius", "0.1"], ["blast", "--energy", "1e6", "--radius", "0"],
+                     ["mixing", "--length", "0"], ["mixing", "--length", "1", "--x0", "1.0"], ["mixing", "--length", "1", "--x0", "0.2", "--points", "0"],
+                     ["bleve", "--fluid", "propane", "--mass", "-3"], ["bleve", "--fluid", "propane", "--mass", "3", "--Trupt", "-50"],
+                     ["cellsize", os.path.join(EXAMPLES, "tube1d"), "--factor", "0"]):
+            self.rejected(argv)
+
+    def test_pde(self):
+        opt = ["--optimize", "--fill-velocity", "50"]
+        for bad in (self.TUBE[:3] + ["-1", "--model"], self.TUBE + ["--model", "--decay-beta", "-1"], self.TUBE + ["--model", "--exhaust-factor", "0"],
+                    self.TUBE + opt + ["--d-range", "0.1"], self.TUBE + opt + ["--l-range", "1,2,3"], self.TUBE + opt + ["--d-range", "0.2,0.1"],
+                    self.TUBE + opt + ["--grid", "1", "--target-thrust", "10"], self.TUBE + ["--optimize", "--fill-velocity", "-5", "--target-thrust", "10"]):
+            self.rejected(bad)
+
+    def test_legitimate_edge_values_still_work(self):
+        rc, out = quiet(calc.main, self.NOZ + ["--p0", "0"])                               # vacuum
+        self.assertEqual(rc, 0)
+        rc, out = quiet(calc.main, self.TUBE + ["--model", "--p0", "0"])                   # a tube firing into vacuum
+        self.assertEqual(rc, 0)
+        rc, out = quiet(calc.main, ["mixing", "--length", "1", "--x0", "0", "--d-rho", "0"])
+        self.assertEqual(rc, 0)
+        rc, out = quiet(calc.main, ["rocket", "--isp", "300", "--dv", "0", "--m0", "1000"])
+        self.assertEqual(rc, 0)

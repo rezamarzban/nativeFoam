@@ -27,6 +27,9 @@ jobs:
       matrix:
         example: [tube1d, shocktube_air]
         include:
+          - {example: channel2d, experimental: true}
+          - {example: diffraction2d, experimental: true}
+          - {example: blast3d, experimental: true}
           - {example: shocktube_heliumargon, experimental: true}
           - {example: ignition_tube1d, experimental: true}
           - {example: nh3_tube1d, experimental: true}

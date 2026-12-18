@@ -4,7 +4,6 @@ the discrete explosion-feedback model, the continuous model with fuel limitation
 These are screening formulas with fixed constants; they are not validated consequence models.
 Standard library only.
 """
-import math
 
 from . import NativeFoamError
 

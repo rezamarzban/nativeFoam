@@ -67,6 +67,8 @@ def characteristic_velocity(Tt, g, R):
 def ideal_nozzle(pt, Tt, p0, g, R, eps=None, pe=None):
     """Ideal-gas nozzle.  Give the area ratio `eps` = Ae/A* or the exit pressure `pe`.  Returns a dict per unit throat area
     (A* = 1 m2): mdot [kg/s], Ve, Me, Te, pe, eps, F [N], CF, c*, Isp [s], Isp_vac [s], c_eff."""
+    if not (g > 1.0 and pt > 0 and Tt > 0 and R > 0 and p0 >= 0):
+        raise NativeFoamError("ideal nozzle: needs gamma > 1, p_t > 0, T_t > 0, R > 0 and p_0 >= 0")
     if eps is not None:
         Me = mach_from_area_ratio(eps, g)
         pe_ = pt * pressure_ratio(Me, g)

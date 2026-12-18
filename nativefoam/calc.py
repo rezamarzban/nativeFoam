@@ -704,14 +704,10 @@ def cmd_nozzle(args):
     angles = args.angles or [5, 8, 10, 12, 15, 18, 20, 25, 30]
     print("\nconical divergent section, half angle sweep (lambda = (1 + cos a) / 2, the 1-D momentum loss of the diverging exit flow)")
     print("%8s %10s %12s %14s %14s" % ("a [deg]", "lambda", "length [m]", "thrust [N]", "Isp [s]"))
-    best = None
     for ang in angles:
         lam_a = PR.divergence_efficiency(ang)
         L_a = PR.conical_length(Rt, Re, ang)
         F_a = (r["mdot"] * r["Ve"] * lam_a + (r["pe"] - p0) * r["eps"]) * At
-        flag = ""
-        if args.max_length and L_a <= args.max_length and best is None:
-            best = ang
         print("%8g %10.4f %12.5g %14.6g %14.2f" % (ang, lam_a, L_a, F_a, F_a / (r["mdot"] * At * PR.G0)))
     if args.lambda_min:
         amax = PR.angle_for_efficiency(args.lambda_min)
@@ -846,6 +842,8 @@ def cmd_pde(s, args):
 
 def _transmitted_shock_pressure(p0, T0, u):
     """Pressure behind a shock in ambient air (gamma 1.4, R 287 J/(kg K)) that moves the gas at velocity u (Eq. 1 of the impulse paper)."""
+    if p0 <= 0.0:                      # firing into vacuum: no transmitted shock, the reflected wave is an expansion
+        return 0.0
     g = 1.4
     c0 = math.sqrt(g * 287.0 * T0)
     lo, hi = 0.0, 1e4 * p0
@@ -977,7 +975,7 @@ def _pde_optimize(args, cj, cell, iv, D, L, I, f_base):
     if args.min_ld:
         print("  extra constraint: L / D >= %g" % args.min_ld)
     n = args.grid
-    grid, feas, best = PM.search_designs(iv, cj.D, args.fill_velocity, d_rng, l_rng, tdead, exh, purge, obj, target, n, args.min_ld)
+    _, _, best = PM.search_designs(iv, cj.D, args.fill_velocity, d_rng, l_rng, tdead, exh, purge, obj, target, n, args.min_ld)
     # table of thrust over 5 diameters x 5 lengths
     ds = PM._geometric(d_rng[0], d_rng[1], 5)
     ls = PM._geometric(l_rng[0], l_rng[1], 5)
@@ -1158,6 +1156,79 @@ def build_parser():
     return ap
 
 
+# input checks of the propulsion / hazard commands: a clear message instead of a traceback or a meaningless number
+_RULES = {
+    "nozzle": dict(pos=("pc", "Tt", "R", "pe", "At", "thrust", "mdot", "lstar", "max_length", "contraction"),
+                   nonneg=("p0",), gt1=("gamma", "contraction"), open01=("lambda_min",), angle=("half_angle", "converge_angle"),
+                   angle_list=("angles",)),
+    "rocket": dict(pos=("isp", "m0", "mf", "thrust"), nonneg=("dv",), frac=("structure_fraction",)),
+    "oxfuel": dict(pos=("phi",)),
+    "blast": dict(pos=("energy", "tnt_mass", "tnt_energy", "vessel_p", "vessel_v", "radius", "symmetry"), gt1=("gamma",), unit=("efficiency",)),
+    "bleve": dict(pos=("mass", "cp", "hfg", "prupt", "alpha", "beta"), unit=("efficiency",), nonneg=("dT_heat",)),
+    "mixing": dict(pos=("length", "diffusivity", "viscosity", "rho_air", "points"), frac=("x0",), nonneg=("d_rho",)),
+    "cellsize": dict(pos=("factor", "cells_per_induction", "diameter", "length")),
+    "pde": dict(pos=("diameter", "length", "fill", "fill_velocity", "frequency", "impulse", "cell_size", "factor", "exhaust_factor",
+                     "target_thrust", "min_ld"), nonneg=("p0", "dead_time", "purge_factor", "decay_beta", "blowdown"),
+                unit=("fill",), open01=("thrust_fraction",), pair=("d_range", "l_range")),
+}
+
+
+def _validate(args):
+    r = _RULES.get(args.what)
+    if not r:
+        return
+
+    def get(n):
+        return getattr(args, n, None)
+
+    def opt(n):
+        return "--" + n.replace("_", "-")
+    for n in r.get("pos", ()):
+        v = get(n)
+        if v is not None and not v > 0:
+            raise NativeFoamError("%s must be > 0 (got %g)" % (opt(n), v))
+    for n in r.get("nonneg", ()):
+        v = get(n)
+        if v is not None and v < 0:
+            raise NativeFoamError("%s must be >= 0 (got %g)" % (opt(n), v))
+    for n in r.get("gt1", ()):
+        v = get(n)
+        if v is not None and not v > 1.0:
+            raise NativeFoamError("%s must be > 1 (got %g)" % (opt(n), v))
+    for n in r.get("unit", ()):
+        v = get(n)
+        if v is not None and not 0.0 < v <= 1.0:
+            raise NativeFoamError("%s must lie in (0, 1] (got %g)" % (opt(n), v))
+    for n in r.get("frac", ()):
+        v = get(n)
+        if v is not None and not 0.0 <= v < 1.0:
+            raise NativeFoamError("%s must lie in [0, 1) (got %g)" % (opt(n), v))
+    for n in r.get("open01", ()):
+        v = get(n)
+        if v is not None and not 0.0 < v < 1.0:
+            raise NativeFoamError("%s must lie between 0 and 1 (got %g)" % (opt(n), v))
+    for n in r.get("angle", ()):
+        v = get(n)
+        if v is not None and not 0.0 < v < 90.0:
+            raise NativeFoamError("%s must lie between 0 and 90 degrees (got %g)" % (opt(n), v))
+    for n in r.get("angle_list", ()):
+        for v in get(n) or []:
+            if not 0.0 < v < 90.0:
+                raise NativeFoamError("%s: every angle must lie between 0 and 90 degrees (got %g)" % (opt(n), v))
+    for n in r.get("pair", ()):
+        v = get(n)
+        if v is not None and (len(v) != 2 or not (0.0 < v[0] <= v[1])):
+            raise NativeFoamError("%s needs two numbers MIN,MAX with 0 < MIN <= MAX" % opt(n))
+    if args.what == "pde" and args.grid is not None and args.grid < 2:
+        raise NativeFoamError("--grid must be >= 2")
+    if args.what == "bleve" and args.Trupt is not None and args.Tb is not None and args.Trupt <= args.Tb:
+        raise NativeFoamError("--Trupt must exceed the boiling point --Tb: a liquid below its boiling point does not flash")
+    if args.what == "rocket" and args.m0 and args.mf and args.mf >= args.m0:
+        raise NativeFoamError("--mf must be smaller than --m0")
+    if args.what == "mixing" and args.times and any(t < 0 for t in args.times):
+        raise NativeFoamError("--times must be >= 0")
+
+
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
@@ -1170,6 +1241,7 @@ def main(argv=None):
                 args.T = float(args.T)
         else:
             args.T = None
+        _validate(args)
         if args.what == "vce":
             return cmd_vce(args)
         if args.what == "rocket":
